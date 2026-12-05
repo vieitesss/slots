@@ -40,7 +40,7 @@ reverse also holds: a TIFF-only item answers PNG to AppleScript `«class PNGf»`
 
 ### Experiment
 
-`/tmp/slots-research/scripts/pb.swift` (not in this repo) writes one layout
+[`clipboard-formats-scripts/pb.swift`](clipboard-formats-scripts/pb.swift) writes one layout
 to the general pasteboard and reports what each reader above returns. Results:
 
 | Layout written | `dataForType` PNG | `NSImage(pasteboard:)` | `readObjects(NSImage)` | `stringForType` | Ghostty paste text |
@@ -100,7 +100,7 @@ How images get in:
 Claude Code also shows "Image in clipboard · ctrl+v to paste" when it detects
 an image on the pasteboard.
 
-Pty experiment (`/tmp/slots-research/scripts/cc_pty.py`, isolated
+Pty experiment ([`clipboard-formats-scripts/cc_pty.py`](clipboard-formats-scripts/cc_pty.py), isolated
 `CLAUDE_CONFIG_DIR`, dummy API key, nothing submitted). Payloads are the bytes a
 terminal would send. **Verified (experiment):**
 
