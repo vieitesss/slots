@@ -9,7 +9,7 @@ One captured screen image, together with its **Markup** and optional **Comment**
 _Avoid_: Screenshot (in the model), capture, image
 
 **Markup**:
-Shapes, arrows, and text drawn on top of a **Shot**'s image.
+Shapes, arrows, text, and freehand strokes drawn on top of a **Shot**'s image. Each piece stays editable on its own; the image underneath is never changed.
 _Avoid_: Annotation, drawing
 
 **Comment**:
