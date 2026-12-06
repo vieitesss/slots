@@ -3,6 +3,9 @@
 Answers one question: **how should the Shot move between capture, Preview, and editor?**
 Not production code. Nothing is saved; Slots are counters in memory.
 
+**Verdict:** variant C (Morph) at 1× speed, with filing flying the Shot into the menu bar icon.
+See [How should the Shot move between capture, Preview, and editor?](https://github.com/vieitesss/slots/issues/12).
+
 ## Run
 
 ```sh
