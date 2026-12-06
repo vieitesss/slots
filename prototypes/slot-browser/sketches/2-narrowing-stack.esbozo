@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "title": "Carousel 2: narrowing stack",
+  "elements": [
+    {
+      "id": "palette",
+      "type": "rectangle",
+      "x": 44,
+      "y": 44,
+      "width": 770,
+      "height": 528,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 0
+      }
+    },
+    {
+      "id": "chip1",
+      "type": "rectangle",
+      "x": 66,
+      "y": 66,
+      "width": 132,
+      "height": 44,
+      "label": "1 Login bug",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "fill": {
+        "kind": "solid",
+        "grey": 1
+      }
+    },
+    {
+      "id": "chip2",
+      "type": "rectangle",
+      "x": 209,
+      "y": 66,
+      "width": 132,
+      "height": 44,
+      "label": "2 Onboarding",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip3",
+      "type": "rectangle",
+      "x": 352,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "3",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip4",
+      "type": "rectangle",
+      "x": 429,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "4",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip5",
+      "type": "rectangle",
+      "x": 506,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "5",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "preview",
+      "type": "rectangle",
+      "x": 264,
+      "y": 132,
+      "width": 528,
+      "height": 330,
+      "corners": "round",
+      "fill": {
+        "kind": "hachure",
+        "grey": 2
+      },
+      "label": "Preview of the selected Shot"
+    },
+    {
+      "id": "comment",
+      "type": "text",
+      "x": 264,
+      "y": 473,
+      "content": "Comment: the login button overlaps the field",
+      "fontSize": "S"
+    },
+    {
+      "id": "keys",
+      "type": "text",
+      "x": 726,
+      "y": 528,
+      "content": "? keys",
+      "fontSize": "S",
+      "tone": "muted"
+    },
+    {
+      "id": "shotn2",
+      "type": "rectangle",
+      "x": 99,
+      "y": 347,
+      "width": 110,
+      "height": 64,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shotp2",
+      "type": "rectangle",
+      "x": 99,
+      "y": 183,
+      "width": 110,
+      "height": 64,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shotn1",
+      "type": "rectangle",
+      "x": 88,
+      "y": 303,
+      "width": 132,
+      "height": 76,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shotp1",
+      "type": "rectangle",
+      "x": 88,
+      "y": 215,
+      "width": 132,
+      "height": 76,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "selected",
+      "type": "rectangle",
+      "x": 77,
+      "y": 253,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 1
+      },
+      "stroke": {
+        "width": "extra"
+      },
+      "label": "Selected",
+      "fontSize": "S"
+    },
+    {
+      "id": "note1",
+      "type": "text",
+      "x": 44,
+      "y": 594,
+      "content": "2. Narrowing stack. Selected centred and full size; each step out is smaller and half hidden. Flat, no tilt.",
+      "fontSize": "S",
+      "tone": "ink"
+    },
+    {
+      "id": "note2",
+      "type": "text",
+      "x": 44,
+      "y": 620,
+      "content": "Changing Shot slides and resizes the stack. Hover grows the Shot under the pointer to full size in front.",
+      "fontSize": "S",
+      "tone": "muted"
+    }
+  ]
+}

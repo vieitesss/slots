@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "title": "Carousel 3: fixed stack, selected slides out",
+  "elements": [
+    {
+      "id": "palette",
+      "type": "rectangle",
+      "x": 44,
+      "y": 44,
+      "width": 770,
+      "height": 528,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 0
+      }
+    },
+    {
+      "id": "chip1",
+      "type": "rectangle",
+      "x": 66,
+      "y": 66,
+      "width": 132,
+      "height": 44,
+      "label": "1 Login bug",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "fill": {
+        "kind": "solid",
+        "grey": 1
+      }
+    },
+    {
+      "id": "chip2",
+      "type": "rectangle",
+      "x": 209,
+      "y": 66,
+      "width": 132,
+      "height": 44,
+      "label": "2 Onboarding",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip3",
+      "type": "rectangle",
+      "x": 352,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "3",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip4",
+      "type": "rectangle",
+      "x": 429,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "4",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "chip5",
+      "type": "rectangle",
+      "x": 506,
+      "y": 66,
+      "width": 66,
+      "height": 44,
+      "label": "5",
+      "corners": "round",
+      "fontSize": "S",
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "preview",
+      "type": "rectangle",
+      "x": 264,
+      "y": 132,
+      "width": 528,
+      "height": 330,
+      "corners": "round",
+      "fill": {
+        "kind": "hachure",
+        "grey": 2
+      },
+      "label": "Preview of the selected Shot"
+    },
+    {
+      "id": "comment",
+      "type": "text",
+      "x": 264,
+      "y": 473,
+      "content": "Comment: the login button overlaps the field",
+      "fontSize": "S"
+    },
+    {
+      "id": "keys",
+      "type": "text",
+      "x": 726,
+      "y": 528,
+      "content": "? keys",
+      "fontSize": "S",
+      "tone": "muted"
+    },
+    {
+      "id": "shot1",
+      "type": "rectangle",
+      "x": 66,
+      "y": 165,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shot3",
+      "type": "rectangle",
+      "x": 66,
+      "y": 253,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shot4",
+      "type": "rectangle",
+      "x": 66,
+      "y": 297,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "shot5",
+      "type": "rectangle",
+      "x": 66,
+      "y": 341,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 2
+      },
+      "stroke": {
+        "width": "thin"
+      },
+      "tone": "muted"
+    },
+    {
+      "id": "selected",
+      "type": "rectangle",
+      "x": 88,
+      "y": 209,
+      "width": 154,
+      "height": 88,
+      "corners": "round",
+      "fill": {
+        "kind": "solid",
+        "grey": 1
+      },
+      "stroke": {
+        "width": "extra"
+      },
+      "label": "Selected",
+      "fontSize": "S"
+    },
+    {
+      "id": "note1",
+      "type": "text",
+      "x": 44,
+      "y": 594,
+      "content": "3. Fixed stack. Shots stay in order, each half under the next; the stack does not scroll.",
+      "fontSize": "S",
+      "tone": "ink"
+    },
+    {
+      "id": "note2",
+      "type": "text",
+      "x": 44,
+      "y": 620,
+      "content": "Selected slides right 22 pt and comes to the front whole. Hover lifts a Shot the same way, a little less.",
+      "fontSize": "S",
+      "tone": "muted"
+    }
+  ]
+}
