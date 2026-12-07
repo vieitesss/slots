@@ -5,7 +5,7 @@ A macOS app for capturing what is on screen, marking it up, and copying it into 
 ## Language
 
 **Shot**:
-One captured screen image, together with its **Markup** and optional **Comment**.
+One screen image captured by Slots, together with its **Markup** and optional **Comment**.
 _Avoid_: Screenshot (in the model), capture, image
 
 **Markup**:
