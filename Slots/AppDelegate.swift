@@ -6,6 +6,7 @@ import SlotsKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: Store?
     private var statusItem: NSStatusItem?
+    private var hotkeys: Hotkeys?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store: Store
@@ -23,6 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
         trackCurrentSlot()
+
+        let hotkeys = Hotkeys()
+        hotkeys.onCapture = { [weak self] in self?.hotkeyCapture() }
+        hotkeys.onOpenPalette = { [weak self] in self?.hotkeyOpenPalette() }
+        hotkeys.start()
+        self.hotkeys = hotkeys
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -71,7 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
 
         // Capture and Open Slots gain their actions with later items.
-        let capture = NSMenuItem(title: "Capture", action: nil, keyEquivalent: "")
+        let binding = hotkeys.map { " \($0.settings.capture.display)" } ?? ""
+        let capture = NSMenuItem(title: "Capture\(binding)", action: nil, keyEquivalent: "")
         capture.isEnabled = false
         menu.addItem(capture)
         let openSlots = NSMenuItem(title: "Open Slots", action: nil, keyEquivalent: "")
@@ -93,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quit)
         return menu
     }
+
+    /// Filled by app-capture, which owns the capture action.
+    func hotkeyCapture() {}
+
+    /// Filled by app-palette, which owns the palette.
+    func hotkeyOpenPalette() {}
 
     @objc private func openSettings(_ sender: Any?) {
         SettingsWindow.open?()
