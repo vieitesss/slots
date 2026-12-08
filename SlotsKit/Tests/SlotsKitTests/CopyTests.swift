@@ -33,12 +33,12 @@ struct CopyTests {
         try await store.copy(id)
 
         let copied = try copiedBitmap(pasteboard)
-        let band = copied.height - 400
-        // The band is added below the image, so the image's own pixels are untouched.
+        // Bitmap row 0 is the top of the PNG: the image keeps the top rows, the band takes the rest.
+        let imageHeight = 400
         #expect(copied.width == 900)
-        #expect(band > 0, "no band below the image")
-        #expect(hasInk(copied, rows: 0..<band), "the Comment is not drawn in the band")
-        #expect(hasInk(copied, rows: band..<copied.height) == false, "the image was drawn on")
+        #expect(copied.height > imageHeight, "no band below the image")
+        #expect(hasInk(copied, rows: 0..<imageHeight) == false, "the image was drawn on")
+        #expect(hasInk(copied, rows: imageHeight..<copied.height), "the Comment is not drawn in the band")
     }
 
     @Test func copyWithoutACommentGivesJustTheImage() async throws {
@@ -206,14 +206,19 @@ struct CopyTests {
 
         let copied = try copiedBitmap(pasteboard)
         #expect(copied.width == 800)
-        // The image sits in the middle, so both of its sides are the band's background.
+        // The image keeps the top rows and sits in the middle, so both of its sides are the band's background.
+        let imageBottom = 299
+        #expect(isBlue(copied.pixel(x: 400, y: imageBottom)))
+        #expect(isBlue(copied.pixel(x: 200, y: imageBottom)))
+        #expect(isBandPaper(copied.pixel(x: 0, y: imageBottom)))
+        #expect(isBandPaper(copied.pixel(x: 199, y: imageBottom)))
+        #expect(isBandPaper(copied.pixel(x: 600, y: imageBottom)))
+        #expect(isBandPaper(copied.pixel(x: 799, y: imageBottom)))
+        // Below the image the band's own background runs the whole way across.
         let lastRow = copied.height - 1
-        #expect(isBlue(copied.pixel(x: 400, y: lastRow)))
-        #expect(isBlue(copied.pixel(x: 200, y: lastRow)))
-        #expect(isBandPaper(copied.pixel(x: 0, y: lastRow)))
-        #expect(isBandPaper(copied.pixel(x: 199, y: lastRow)))
-        #expect(isBandPaper(copied.pixel(x: 600, y: lastRow)))
-        #expect(isBandPaper(copied.pixel(x: 799, y: lastRow)))
+        for x in [0, 199, 200, 400, 600, 799] {
+            #expect(isBandPaper(copied.pixel(x: x, y: lastRow)))
+        }
     }
 
     @Test func copySlotGivesOneFilePerShotInSlotOrderWithLabels() async throws {
@@ -243,9 +248,10 @@ struct CopyTests {
             let data = try #require(item.data(forType: .png))
             let copied = try bitmap(data)
             #expect(copied.width == 800)
-            let band = copied.height - 300
-            #expect(band > 0, "no band under \(copied.width)x\(copied.height)")
-            #expect(hasInk(copied, rows: 0..<band), "no label in the band")
+            // Row 0 is the top: the image takes the first 300 rows, the band the rest.
+            let imageHeight = 300
+            #expect(copied.height > imageHeight, "no band under \(copied.width)x\(copied.height)")
+            #expect(hasInk(copied, rows: imageHeight..<copied.height), "no label in the band")
         }
     }
 
