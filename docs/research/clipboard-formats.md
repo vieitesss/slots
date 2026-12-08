@@ -247,6 +247,55 @@ image data on the pasteboard. "Paths" cases put absolute PNG paths in text.
   (RTF converted). No target above reads a `data:` URI image out of HTML as
   an attachment. Not worth writing.
 
+## Hand tests (issue #9)
+
+Run 2026-12-06 on this Mac. The agent wrote each layout with
+[`clipboard-formats-scripts/pb.swift`](clipboard-formats-scripts/pb.swift)
+(images are labelled SHOT 1 and SHOT 2). The human pasted with Cmd+V and
+reported what landed in the composer. Nothing was sent to a model.
+**Verified (experiment).**
+
+Targets: claude.ai and x.com in Helium (a Chromium-based browser, so the
+Chrome rules above apply), and Claude Code 2.1.337 in Rex.
+
+| Layout (`pb.swift` mode) | claude.ai (Helium) | x.com (Helium) | Claude Code (Rex) |
+| --- | --- | --- | --- |
+| One item, PNG + text (`png+text`) | image only, text dropped | image only, text dropped | Cmd+V: text only. Ctrl+V: no image. |
+| Two items, PNG + text each (`two-png`) | SHOT 1 only, no text | SHOT 1 only, no text | Cmd+V: `Comment 1 Comment 2` |
+| Two file URLs (`files`) | both images | both images | both images (2 chips) |
+| Text with escaped absolute paths (`paths`) | plain text | plain text | both images + both Comments, but the chips come first and the Comment lines after, so each Comment is no longer next to its Shot |
+
+Follow-up with the two-items layout (`two-png`) only:
+
+| Target | Result |
+| --- | --- |
+| chatgpt.com (Safari) | `Comment 1` and `Comment 2` as text, no images |
+| gemini.google.com (Safari) | nothing pasted |
+| gemini.google.com (Helium) | SHOT 1 image |
+
+What this changes:
+
+- **The web chats drop the text whenever the paste carries an image.**
+  Chromium hands the page both, but claude.ai and x.com keep only the image. So
+  strategy 1 below (one item, composite PNG + text) loses every Comment in
+  these web chats.
+- **Several image items never deliver more than one image to a web chat.**
+  In Helium that is Chromium's limit (it exposes one image). In Safari, which
+  exposes one file per item, chatgpt.com took only the text and
+  gemini.google.com took nothing. claude.ai in Safari is untested.
+- **File URLs are the only layout that delivered every image to all three
+  targets** in one paste. They carry no Comment text.
+- **No tested layout delivers images and Comments to a web chat in one
+  paste.** Comments reach web chats only as a separate text paste, or drawn
+  into the image.
+- **Claude Code's Ctrl+V found no image in Rex** for the PNG + text item,
+  unlike the Bun source reading above predicts. Not investigated. Cmd+V with
+  file URLs or path text works.
+
+Not tested by hand, still as in the matrix: claude.ai and x.com in Safari,
+the other layouts in chatgpt.com and gemini.google.com, Claude desktop, ChatGPT desktop, Cursor, Slack, Terminal.app, pi,
+opencode, and agy.
+
 ## Implications for Slots
 
 Strategies ranked by how many targets read them:
@@ -279,9 +328,9 @@ Chromium ignores the images once any file URL is present.
 
 ### Open risks
 
-- claude.ai, chatgpt.com, ChatGPT desktop, Cursor, and Slack paste handlers
-  are closed source and untested. Test them by hand with `pb.swift` layouts
-  before choosing.
+- claude.ai and x.com were tested by hand in Helium (see "Hand tests"):
+  they drop text when an image is present. chatgpt.com, ChatGPT desktop,
+  Cursor, and Slack paste handlers are closed source and still untested.
 - Terminal.app Cmd+V behaviour with an image-only or image + text pasteboard
   is unverified.
 - Temp files must outlive the paste. Claude Code reads the file when the paste

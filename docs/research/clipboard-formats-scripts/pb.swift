@@ -7,6 +7,7 @@
 //   png+html       one item: public.png + public.html (data: URI <img>) + text
 //   two-png        two items, each public.png (+ per-item text)
 //   files          two items, each public.file-url to a PNG on disk (+ text = path)
+//   paths          one item: plain text, each Comment line followed by its Shot's escaped absolute path
 //   nsimage        writeObjects([NSImage]) the way many apps do
 //   readonly       do not write, just inspect the current pasteboard
 import AppKit
@@ -15,7 +16,8 @@ let args = CommandLine.arguments
 let mode = args.count > 1 ? args[1] : "readonly"
 let pb = NSPasteboard.general
 
-func makePNG(_ color: NSColor, _ size: Int) -> Data {
+// A coloured square with a large label, so a pasted thumbnail shows which Shot arrived.
+func makePNG(_ color: NSColor, _ size: Int, _ label: String) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -23,12 +25,17 @@ func makePNG(_ color: NSColor, _ size: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     color.setFill()
     NSRect(x: 0, y: 0, width: size, height: size).fill()
+    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: CGFloat(size) / 5),
+                                                .foregroundColor: NSColor.white]
+    let text = NSAttributedString(string: label, attributes: attrs)
+    let box = text.size()
+    text.draw(at: NSPoint(x: (CGFloat(size) - box.width) / 2, y: (CGFloat(size) - box.height) / 2))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
 
-let red = makePNG(.red, 10)
-let blue = makePNG(.blue, 20)
+let red = makePNG(.red, 400, "SHOT 1")
+let blue = makePNG(.blue, 500, "SHOT 2")
 let dir = "/tmp/slots-research/out"
 try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
 let p1 = "\(dir)/shot 1.png", p2 = "\(dir)/shot-2.png"
@@ -60,6 +67,7 @@ case "png+html":
 case "two-png": pb.writeObjects([item([(.png, red), (.string, "Comment 1")]),
                                  item([(.png, blue), (.string, "Comment 2")])])
 case "files": pb.writeObjects([URL(fileURLWithPath: p1) as NSURL, URL(fileURLWithPath: p2) as NSURL])
+case "paths": pb.writeObjects([item([(.string, "Comment 1\n\(p1.replacingOccurrences(of: " ", with: "\\ "))\nComment 2\n\(p2)")])])
 case "nsimage": pb.writeObjects([NSImage(data: red)!])
 default: break
 }
