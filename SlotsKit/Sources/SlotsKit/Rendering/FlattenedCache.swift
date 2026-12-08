@@ -41,18 +41,23 @@ actor FlattenedCache {
     /// saw the Shot before that change, so another one has to follow it.
     func png(for shot: Shot, in folder: URL, force: Bool = false) async throws -> Data {
         let url = folder.appending(path: Self.fileName)
-        if let running = renders[url] {
-            let pending = try await running.task.value
-            if !force { return pending }
-        } else if !force, Self.isUpToDate(url, for: shot, in: folder), let cached = try? Data(contentsOf: url) {
+        let running = renders[url]
+        // A plain call waits for the render already running; a forced one replaces it.
+        if !force, let running { return try await running.task.value }
+        if !force, Self.isUpToDate(url, for: shot, in: folder), let cached = try? Data(contentsOf: url) {
             return cached
         }
 
+        // Registered before the wait: a caller that arrives while the render being replaced is
+        // still running has to wait for this one, which sees the change the other one could not.
+        let superseded = running?.task
         let seam = self.seam
         let render = Render(id: UUID(), task: Task { @Sendable in
+            _ = try? await superseded?.value
             return try await Self.flatten(shot, in: folder, to: url, seam: seam)
         })
         renders[url] = render
+        if superseded != nil { await seam?(.superseded, url) }
         do {
             let data = try await render.task.value
             forget(render, at: url)

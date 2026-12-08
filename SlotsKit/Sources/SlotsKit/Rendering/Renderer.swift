@@ -26,10 +26,12 @@ enum Renderer {
     static func render(_ shot: Shot, original: CGImage, band: CommentBand? = nil) -> CGImage? {
         let scale = shot.scale > 0 ? shot.scale : 1
         let imageSize = CGSize(width: shot.pixelSize.width / scale, height: shot.pixelSize.height / scale)
-        let crop = shot.crop ?? CGRect(origin: .zero, size: imageSize)
-        let width = Int((crop.width * scale).rounded())
-        let height = Int((crop.height * scale).rounded())
-        guard width > 0, height > 0,
+        let bounds = CGRect(origin: .zero, size: imageSize)
+        // A crop is only ever as big as the capture: markup outside it is hidden, and a crop with
+        // no capture inside it has nothing to draw.
+        let crop = (shot.crop ?? bounds).intersection(bounds)
+        guard let width = pixelSpan(crop.width, scale: scale),
+              let height = pixelSpan(crop.height, scale: scale),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                   data: nil,
@@ -50,6 +52,19 @@ enum Renderer {
         shot.markup.draw(in: context, magnifying: original, imageSize: imageSize)
         return context.makeImage()
     }
+
+    /// The bitmap size of a span of points, or nil when it is not a usable one.
+    ///
+    /// `shot.json` can carry any number, so the pixel count is bounded rather than trusted: a
+    /// capture that is not a bitmap in the first place is `cannotRender`, never a trap.
+    private static func pixelSpan(_ points: CGFloat, scale: CGFloat) -> Int? {
+        let pixels = (points * scale).rounded()
+        guard pixels.isFinite, pixels >= 1, pixels <= maxPixelSpan else { return nil }
+        return Int(pixels)
+    }
+
+    /// Far beyond any screen's capture, so a hostile `pixelSize` fails instead of trapping.
+    private static let maxPixelSpan: CGFloat = 65_536
 
     static func pngData(_ image: CGImage) -> Data? {
         guard let data = CFDataCreateMutable(nil, 0),
