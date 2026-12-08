@@ -21,9 +21,22 @@ public final class Store {
     /// Every Shot the library references, by id.
     public private(set) var shots: [Shot.ID: Shot]
 
+    // Not private: `Store+Flattened.swift` reads `storage` to find a Shot's folder.
     @ObservationIgnored let storage: Storage
+    @ObservationIgnored private let writer: FileWriter
+    /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
+    @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
 
-    public init(root: URL? = nil) throws {
+    private struct Deleted {
+        var shot: Shot
+        var slot: Int
+        var index: Int
+    }
+
+    /// - Parameters:
+    ///   - root: the folder holding `library.json` and `Shots/`; the default Application Support one.
+    ///   - debounce: how long a file waits for quiet before the background writer writes it.
+    public init(root: URL? = nil, debounce: Duration = .milliseconds(500)) throws {
         let storage = Storage(root: root ?? Store.defaultRoot)
         var library: Library
         if let onDisk = try storage.loadLibrary() {
@@ -41,6 +54,7 @@ public final class Store {
         }
 
         self.storage = storage
+        self.writer = FileWriter(storage: storage, delay: debounce)
         self.shots = loadedShots
         self.library = library
 
@@ -62,6 +76,9 @@ public final class Store {
         if cleaned.pendingShot != nil {
             try filePendingShot()
         }
+
+        // Launch cleanup: what the index no longer references goes (spec: crash safety).
+        try storage.cleanUp(referenced: Set(library.shotIDs), shots: shots)
 
         // Every Shot's `flattened.png` is brought up to date off the main actor.
         scheduleFlattenedRebuild()
@@ -124,6 +141,161 @@ public final class Store {
         next.pendingShot = nil
         try commit(next)
         shots[pending] = nil
+    }
+
+    // MARK: - Slots
+
+    /// Moves a Shot to the end of another Slot. The Current Slot does not change,
+    /// and only `library.json` is rewritten: the Shot keeps its folder.
+    public func moveShot(_ id: Shot.ID, to slotNumber: Int) async {
+        precondition(
+            library.slots.indices.contains(slotNumber - 1),
+            "Slot numbers run from 1 to \(Library.slotCount)"
+        )
+        guard let from = slotHolding(id) else { return }
+
+        var next = library
+        next.slots[from - 1].shots.removeAll { $0 == id }
+        next.slots[slotNumber - 1].shots.append(id)
+        await stage(next)
+    }
+
+    /// Moves a Shot `offset` places within its Slot: -1 is `⌘↑`, +1 is `⌘↓`.
+    public func reorderShot(_ id: Shot.ID, by offset: Int) async {
+        guard let slot = slotHolding(id),
+              let index = library.slots[slot - 1].shots.firstIndex(of: id)
+        else { return }
+        await reorderShot(id, to: index + offset)
+    }
+
+    /// Moves a Shot to its final `index` within its Slot, as a drag does.
+    public func reorderShot(_ id: Shot.ID, to index: Int) async {
+        guard let slot = slotHolding(id) else { return }
+        var shots = library.slots[slot - 1].shots
+        let from = shots.firstIndex(of: id) ?? 0
+        let to = min(max(index, 0), shots.count - 1)
+        guard from != to else { return }
+
+        shots.remove(at: from)
+        shots.insert(id, at: to)
+        var next = library
+        next.slots[slot - 1].shots = shots
+        await stage(next)
+    }
+
+    /// Makes Slot `slotNumber` the Current Slot: the palette's `1` through `5`.
+    public func viewSlot(_ slotNumber: Int) async {
+        precondition(
+            library.slots.indices.contains(slotNumber - 1),
+            "Slot numbers run from 1 to \(Library.slotCount)"
+        )
+        guard library.currentSlot != slotNumber else { return }
+
+        var next = library
+        next.currentSlot = slotNumber
+        await stage(next)
+    }
+
+    /// Names a Slot; the name is trimmed, and an empty one goes back to the default "Slot N".
+    public func renameSlot(_ slotNumber: Int, to name: String?) async {
+        precondition(
+            library.slots.indices.contains(slotNumber - 1),
+            "Slot numbers run from 1 to \(Library.slotCount)"
+        )
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var next = library
+        next.slots[slotNumber - 1].name = trimmed?.isEmpty == false ? trimmed : nil
+        guard next != library else { return }
+        await stage(next)
+    }
+
+    // MARK: - Deleting
+
+    /// Removes a Shot from its Slot at once; its folder stays so `undoDelete` can bring it back.
+    public func deleteShot(_ id: Shot.ID) throws {
+        guard let slot = slotHolding(id),
+              let shot = shots[id],
+              let index = library.slots[slot - 1].shots.firstIndex(of: id)
+        else { return }
+
+        var next = library
+        next.slots[slot - 1].shots.remove(at: index)
+        try commit(next)
+        deleted[id] = Deleted(shot: shot, slot: slot, index: index)
+        shots[id] = nil
+    }
+
+    /// Puts a deleted Shot back at its old position, while its folder is still there.
+    public func undoDelete(_ id: Shot.ID) throws {
+        guard let record = deleted[id] else { return }
+
+        var next = library
+        let index = min(record.index, next.slots[record.slot - 1].shots.count)
+        next.slots[record.slot - 1].shots.insert(id, at: index)
+        try commit(next)
+        deleted[id] = nil
+        shots[id] = record.shot
+    }
+
+    /// Finalises one delete: the undo is gone, so the folder goes too.
+    public func finalizeDelete(_ id: Shot.ID) throws {
+        guard deleted[id] != nil else { return }
+        try storage.deleteShot(id)
+        deleted[id] = nil
+    }
+
+    /// Clears a Slot: its Shots and their folders go, and its name goes back to the default.
+    /// The Current Slot does not change.
+    public func clearSlot(_ slotNumber: Int) throws {
+        precondition(
+            library.slots.indices.contains(slotNumber - 1),
+            "Slot numbers run from 1 to \(Library.slotCount)"
+        )
+        let slot = library.slots[slotNumber - 1]
+        guard slot.shots.isEmpty == false || slot.name != nil else { return }
+
+        var next = library
+        next.slots[slotNumber - 1] = Slot()
+        try commit(next)
+        for id in slot.shots {
+            try storage.deleteShot(id)
+            shots[id] = nil
+        }
+    }
+
+    /// Writes everything waiting. A delete whose toast is still up stays undoable: Done and close use this.
+    public func flush() async throws {
+        try await writer.flush()
+    }
+
+    /// Writes everything waiting and finalises the deletes still undoable: the app is quitting.
+    public func flushForQuit() async throws {
+        try await writer.flush()
+        // A flattened render still in flight finishes before the app goes away.
+        await flattenAllShots()
+        for id in deleted.keys {
+            try storage.deleteShot(id)
+        }
+        deleted.removeAll()
+    }
+
+    private func slotHolding(_ id: Shot.ID) -> Int? {
+        library.slots.firstIndex { $0.shots.contains(id) }.map { $0 + 1 }
+    }
+
+    private func libraryJSON() throws -> Data {
+        try storage.libraryJSON(library)
+    }
+
+    /// Applies a Slot edit at once, and lets the background writer put it on disk.
+    private func stage(_ next: Library) async {
+        library = next
+        let url = storage.libraryURL
+        let data: @Sendable () async -> Data? = { [weak self] in try? await self?.libraryJSON() }
+        // The bytes are made when the write happens, never when it was scheduled, so
+        // no pending write can carry a snapshot a later edit has already overtaken.
+        await writer.schedule(url, data: data)
     }
 
     private func commit(_ next: Library) throws {

@@ -17,8 +17,8 @@ actor FlattenedCache {
         case superseded
     }
 
-    /// The cache file's name inside a Shot's folder.
-    static let fileName = "flattened.png"
+    /// The cache file's name inside a Shot's folder. `Storage` owns the folder layout.
+    static let fileName = Storage.flattenedName
     /// The Shot's own file: the cache is out of date when it is older than this.
     private static let shotFileName = "shot.json"
 

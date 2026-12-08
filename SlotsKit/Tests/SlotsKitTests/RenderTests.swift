@@ -176,6 +176,27 @@ struct RenderTests {
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
+    @Test func aQuitWaitsForEveryShotsFlattenedImage() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            marks: [rectMark(CGRect(x: 4, y: 4, width: 6, height: 6))],
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).appending(path: "flattened.png").path) == false)
+
+        let store = try Store(root: root)
+        try await store.flushForQuit()
+
+        // The quit entry point leaves every Shot's cache on disk, not a render still in flight.
+        let image = try bitmap(try #require(flattenedPNG(in: root, id)))
+        #expect(isRed(image.pixel(x: 6, y: 6)))
+    }
+
     @Test func outOfDateFlattenedIsRegenerated() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
