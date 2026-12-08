@@ -59,8 +59,18 @@ struct Hotkey: Hashable, Codable, Sendable {
     /// Since macOS 15 a shortcut whose only modifiers are `⇧` and/or `⌥` fails to
     /// register, so it must hold `⌘` or `⌃`, or be a bare F1–F20.
     var refusal: String? {
+        if case .character(let character) = key, !Self.prints(character) {
+            return "Press a printable key."
+        }
         if modifiers.contains(.command) || modifiers.contains(.control) { return nil }
         if case .function(let number) = key, modifiers.isEmpty, (1...20).contains(number) { return nil }
         return "Add ⌘ or ⌃, or press a bare F1–F20."
+    }
+
+    /// Whether the character has something to show beside its modifiers: a key
+    /// that is empty, only whitespace, or a control character prints a broken display.
+    private static func prints(_ character: String) -> Bool {
+        guard !character.isEmpty, !character.allSatisfy({ $0.isWhitespace }) else { return false }
+        return !character.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
 }
