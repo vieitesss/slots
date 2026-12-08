@@ -4,7 +4,10 @@ import SlotsKit
 /// Owns the `Store` and the Menu bar icon. The SwiftUI `App` only declares scenes.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// One stage panel per screen for every transient surface (ADR 0006).
+    private let stage = Stage()
     private var store: Store?
+    private var captureSession: CaptureSession?
     private var statusItem: NSStatusItem?
     private var hotkeys: Hotkeys?
 
@@ -17,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         self.store = store
+        captureSession = CaptureSession(store: store, stage: stage)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
@@ -77,10 +81,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // Capture and Open Slots gain their actions with later items.
+        // The right-click Capture item is the fallback while the Capture Hotkey is
+        // in use by another app; Open Slots gains its action with a later item.
+        // Its title carries the Capture binding.
         let binding = hotkeys.map { " \($0.settings.capture.display)" } ?? ""
-        let capture = NSMenuItem(title: "Capture\(binding)", action: nil, keyEquivalent: "")
-        capture.isEnabled = false
+        let capture = NSMenuItem(
+            title: "Capture\(binding)",
+            action: #selector(startCapture(_:)),
+            keyEquivalent: ""
+        )
+        capture.target = self
         menu.addItem(capture)
         let openSlots = NSMenuItem(title: "Open Slots", action: nil, keyEquivalent: "")
         openSlots.isEnabled = false
@@ -102,8 +112,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    /// Filled by app-capture, which owns the capture action.
-    func hotkeyCapture() {}
+    @objc private func startCapture(_ sender: Any?) {
+        captureSession?.start()
+    }
+
+    /// The Capture Hotkey takes the Menu item's path, so a press during a capture
+    /// cancels it.
+    func hotkeyCapture() {
+        startCapture(nil)
+    }
 
     /// Filled by app-palette, which owns the palette.
     func hotkeyOpenPalette() {}

@@ -1,0 +1,244 @@
+import AppKit
+import Observation
+import SlotsKit
+import SwiftUI
+
+/// The capture surface: where the pointer is, what the drag has selected, and the
+/// one way out of a capture.
+///
+/// One session drives the overlay on every screen, so a pointer that crosses
+/// displays keeps one crosshair and one selection.
+@MainActor
+@Observable
+final class CaptureSession {
+    /// Pointer in AppKit's global screen space, where the crosshair draws.
+    private(set) var pointer: CGPoint?
+    private(set) var dragOrigin: CGPoint?
+    private(set) var dragPoint: CGPoint?
+    /// The screen the drag started on: a region capture stays on one display.
+    private(set) var dragScreen: NSRect?
+    private(set) var isWindowMode = false
+    /// The window a click would take, in AppKit's global screen space.
+    private(set) var highlightedWindow: NSRect?
+    private(set) var isCapturing = false
+
+    private let store: Store
+    private let stage: Stage
+    private var highlightedID: CGWindowID?
+    private var keyDisplay: CGDirectDisplayID?
+
+    /// A press that moves less than this is a click, and a click takes a window.
+    private static let clickDistance: CGFloat = 3
+
+    /// One stage, shared with every surface that draws on it (ADR 0006).
+    init(store: Store, stage: Stage) {
+        self.store = store
+        self.stage = stage
+    }
+
+    /// The Capture item, and later the Capture Hotkey: a trigger during a capture
+    /// cancels it, so the trigger behaves like a toggle.
+    func start() {
+        guard !isCapturing else {
+            cancel()
+            return
+        }
+        guard ScreenRecording.isGranted() else { return }
+
+        isCapturing = true
+        pointer = NSEvent.mouseLocation
+        stage.present(keyHandler: { [weak self] event in
+            self?.handleKey(event) ?? false
+        }, content: { [weak self] screen in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(CaptureOverlay(screen: screen, session: self))
+        })
+        stage.makeKey(on: screen(containing: NSEvent.mouseLocation))
+        keyDisplay = screen(containing: NSEvent.mouseLocation)?.displayID
+        Cursor.hide()
+    }
+
+    /// Esc, and a second trigger while capturing.
+    func cancel() {
+        end()
+    }
+
+    // MARK: - Pointer
+
+    func pointerMoved(to point: CGPoint) {
+        follow(point)
+        if dragOrigin != nil {
+            dragPoint = point
+        }
+    }
+
+    func pressed(at point: CGPoint) {
+        dragOrigin = point
+        dragPoint = point
+        dragScreen = screen(containing: point)?.frame
+    }
+
+    func dragged(to point: CGPoint) {
+        guard dragOrigin != nil else { return }
+        // A held button stops `mouseMoved`, so the drag is what moves the `+`
+        // and the guides.
+        follow(point)
+        dragPoint = point
+    }
+
+    /// Everything that follows the pointer: the crosshair and the guides, the key
+    /// stage, and the window highlight.
+    private func follow(_ point: CGPoint) {
+        pointer = point
+        if let screen = screen(containing: point), screen.displayID != keyDisplay {
+            // Keys follow the pointer: a stage on another display is not key yet.
+            keyDisplay = screen.displayID
+            stage.makeKey(on: screen)
+        }
+        if isWindowMode {
+            highlight(at: point)
+        }
+    }
+
+    func released(at point: CGPoint) {
+        guard let origin = dragOrigin else { return }
+        dragPoint = point
+        let selection = self.selection
+        let isClick = hypot(point.x - origin.x, point.y - origin.y) < Self.clickDistance
+        dragOrigin = nil
+        dragScreen = nil
+
+        // A click takes the window under the pointer, and window mode takes it
+        // however far the pointer travelled.
+        if isClick || isWindowMode {
+            capture(windowAt: point)
+        } else if let selection {
+            capture { try await ScreenCapture.captured(region: selection) }
+        } else {
+            cancel()
+        }
+    }
+
+    /// The region the drag has selected, clamped to the screen it started on.
+    var selection: NSRect? {
+        guard let origin = dragOrigin, let point = dragPoint, let bounds = dragScreen else { return nil }
+        let rect = NSRect(
+            x: min(origin.x, point.x),
+            y: min(origin.y, point.y),
+            width: abs(point.x - origin.x),
+            height: abs(point.y - origin.y)
+        ).intersection(bounds)
+        return rect.width >= 1 && rect.height >= 1 ? rect : nil
+    }
+
+    // MARK: - Keys
+
+    /// Keys the capture claims before the responder chain: `Space`, `F`, `↩`, and
+    /// `Esc`. Modified keys belong to the system and to Slots' menus.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        // Caps lock is not a modifier here: it must not stop `Space` or `Esc`.
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers.isEmpty else { return false }
+        switch event.keyCode {
+        case Key.space:
+            isWindowMode.toggle()
+            if isWindowMode, let pointer {
+                highlight(at: pointer)
+            } else {
+                highlightedID = nil
+                highlightedWindow = nil
+            }
+            return true
+        case Key.f, Key.returnKey, Key.enter:
+            captureFullScreen()
+            return true
+        case Key.escape:
+            cancel()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// `F` or `↩`: the whole screen the pointer is on.
+    func captureFullScreen() {
+        let point = pointer ?? NSEvent.mouseLocation
+        guard let screen = screen(containing: point) else {
+            cancel()
+            return
+        }
+        capture { try await ScreenCapture.captured(region: screen.frame) }
+    }
+
+    // MARK: - Capture
+
+    private func capture(windowAt point: CGPoint) {
+        guard let target = ScreenCapture.target(at: ScreenCoordinates.quartz(point)) else {
+            cancel()
+            return
+        }
+        capture { try await ScreenCapture.captured(window: target.window) }
+    }
+
+    /// Ends the surface, then reads the frame after it. The stage is emptied and
+    /// transparent first, so no part of Slots is in the image.
+    private func capture(_ take: @escaping () async throws -> ScreenCapture.Captured?) {
+        end()
+        Task {
+            // One composited frame, so the emptied stage is really gone.
+            try? await Task.sleep(for: .milliseconds(50))
+            do {
+                guard let captured = try await take() else { return }
+                _ = try store.addCapturedShot(
+                    png: try captured.png(),
+                    pixelSize: captured.pixelSize,
+                    scale: captured.scale
+                )
+            } catch {
+                report(error)
+            }
+        }
+    }
+
+    private func end() {
+        guard isCapturing else { return }
+        isCapturing = false
+        stage.clear()
+        Cursor.show()
+        pointer = nil
+        dragOrigin = nil
+        dragPoint = nil
+        dragScreen = nil
+        isWindowMode = false
+        highlightedID = nil
+        highlightedWindow = nil
+        keyDisplay = nil
+    }
+
+    /// Follows the window under the pointer while in window mode. The answer must
+    /// be the window a click would take, which is the frontmost one at the point:
+    /// a still-highlighted window is not a reason to skip one in front of it.
+    private func highlight(at point: CGPoint) {
+        let target = ScreenCapture.target(at: ScreenCoordinates.quartz(point))
+        guard target?.window != highlightedID else { return }
+        highlightedID = target?.window
+        highlightedWindow = target?.frame
+    }
+
+    private func screen(containing point: CGPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    private func report(_ error: any Error) {
+        FileHandle.standardError.write(Data("Slots could not capture: \(error)\n".utf8))
+    }
+
+    /// Virtual key codes, which is what a key event carries.
+    private enum Key {
+        static let space: UInt16 = 49
+        static let f: UInt16 = 3
+        static let returnKey: UInt16 = 36
+        static let enter: UInt16 = 76
+        static let escape: UInt16 = 53
+    }
+}
