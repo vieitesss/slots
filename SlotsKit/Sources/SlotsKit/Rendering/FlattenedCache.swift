@@ -8,6 +8,15 @@ import Foundation
 actor FlattenedCache {
     static let shared = FlattenedCache()
 
+    /// A point a test can hold the cache at, so it can put a request inside a window the app
+    /// cannot create on demand. The app never holds the cache.
+    enum Seam: Sendable {
+        /// A render has its bytes and is about to write them to the cache file.
+        case rendered
+        /// A forced call has replaced the render it found and is about to wait for the new one.
+        case superseded
+    }
+
     /// The cache file's name inside a Shot's folder.
     static let fileName = "flattened.png"
     /// The Shot's own file: the cache is out of date when it is older than this.
@@ -19,6 +28,12 @@ actor FlattenedCache {
     }
 
     private var renders: [URL: Render] = [:]
+    private var seam: (@Sendable (Seam, URL) async -> Void)?
+
+    /// Holds the cache at each `Seam` for a test. Nil in the app.
+    func holdSeam(_ hold: (@Sendable (Seam, URL) async -> Void)?) {
+        seam = hold
+    }
 
     /// The Shot's cache bytes, rendering them first if the file is missing or out of date.
     ///
@@ -33,7 +48,10 @@ actor FlattenedCache {
             return cached
         }
 
-        let render = Render(id: UUID(), task: Task { try Self.render(shot, in: folder, to: url) })
+        let seam = self.seam
+        let render = Render(id: UUID(), task: Task { @Sendable in
+            return try await Self.flatten(shot, in: folder, to: url, seam: seam)
+        })
         renders[url] = render
         do {
             let data = try await render.task.value
@@ -59,13 +77,19 @@ actor FlattenedCache {
         }
     }
 
-    private static func render(_ shot: Shot, in folder: URL, to url: URL) throws -> Data {
+    private static func flatten(
+        _ shot: Shot,
+        in folder: URL,
+        to url: URL,
+        seam: (@Sendable (Seam, URL) async -> Void)?
+    ) async throws -> Data {
         let original = folder.appending(path: shot.original)
         guard let data = try? Data(contentsOf: original),
               let image = Renderer.image(from: data),
               let flattened = Renderer.render(shot, original: image),
               let png = Renderer.pngData(flattened)
         else { throw RenderError.cannotRender(shot.id) }
+        await seam?(.rendered, url)
         try png.write(to: url, options: .atomic)
         return png
     }

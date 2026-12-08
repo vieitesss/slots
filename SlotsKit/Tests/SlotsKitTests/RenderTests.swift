@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import SlotsKit
+@testable import SlotsKit
 import Testing
 
 /// The renderer and its cache, driven through the Store the way the palette does (spec 527-555).
@@ -31,6 +31,72 @@ struct RenderTests {
         #expect(isBlue(image.pixel(x: 0, y: 0)))
         #expect(isBlue(image.pixel(x: 30, y: 10)))
         #expect(isBlue(image.pixel(x: 59, y: 19)))
+    }
+
+    @Test func aCropPartlyOutsideTheImageRendersOnlyThePartInside() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        // 100x100 points at scale 1, its top half green and its bottom half blue. The crop asks
+        // for 100x100 points from (50, 50) but only a 50x50 quarter of the capture is there.
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 100, height: 100),
+            scale: 1,
+            crop: CGRect(x: 50, y: 50, width: 100, height: 100),
+            original: try twoTonePNG(CGSize(width: 100, height: 100), top: (0.2, 0.8, 0.35), bottom: (0, 0.48, 1))
+        )
+
+        let store = try Store(root: root)
+        await store.flattenAllShots()
+
+        let image = try bitmap(try #require(flattenedPNG(in: root, id)))
+        try #require(image.width == 50)
+        try #require(image.height == 50)
+        // Every corner is the bottom quarter of the capture, never a transparent pad.
+        for (x, y) in [(0, 0), (49, 0), (0, 49), (49, 49)] {
+            #expect(isBlue(image.pixel(x: x, y: y)), "the pixel at \(x),\(y) is not the capture")
+        }
+    }
+
+    @Test func aCropWhollyOutsideTheImageCannotRender() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 100, height: 100),
+            scale: 1,
+            crop: CGRect(x: 200, y: 200, width: 50, height: 50),
+            original: try whitePNG(CGSize(width: 100, height: 100))
+        )
+
+        let store = try Store(root: root)
+        // Nothing of the capture is inside the crop, so there is no image to draw.
+        await #expect(throws: RenderError.cannotRender(id)) {
+            try await store.flattenedPNG(for: id)
+        }
+    }
+
+    @Test func aCropBiggerThanTheImageClampsInsteadOfOverflowing() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        // A shot.json can carry any number: 1e30 points of crop must clamp to the capture.
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 100, height: 100),
+            scale: 1,
+            crop: CGRect(x: 0, y: 0, width: 1e30, height: 100),
+            original: try whitePNG(CGSize(width: 100, height: 100))
+        )
+
+        let store = try Store(root: root)
+        await store.flattenAllShots()
+
+        let image = try bitmap(try #require(flattenedPNG(in: root, id)))
+        #expect(image.width == 100)
+        #expect(image.height == 100)
     }
 
     @Test func aFilledRedRectShowsRedPixelsAtItsPosition() async throws {
@@ -126,8 +192,9 @@ struct RenderTests {
         let now = Date.now
         try twoTonePNG(CGSize(width: 40, height: 30), top: (0.2, 0.8, 0.35), bottom: (0.2, 0.8, 0.35))
             .write(to: folder.appending(path: "flattened.png"))
-        try setModified(now.addingTimeInterval(-7200), of: folder.appending(path: "shot.json"))
+        try setModified(now.addingTimeInterval(-7200), of: folder.appending(path: "original.png"))
         try setModified(now.addingTimeInterval(-3600), of: folder.appending(path: "flattened.png"))
+        try setModified(now, of: folder.appending(path: "shot.json"))
 
         let store = try Store(root: root)
         await store.flattenAllShots()
@@ -213,6 +280,43 @@ struct RenderTests {
 
         #expect(image.width == 40)
         #expect(image.height == 30)
+        #expect(isRed(image.pixel(x: 6, y: 6)))
+    }
+
+    @Test func aRequestMadeAfterARefreshWaitsForTheNewRender() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            marks: [rectMark(CGRect(x: 4, y: 4, width: 6, height: 6))],
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+        let folder = shotFolder(root, id)
+        let gate = SeamGate()
+        await FlattenedCache.shared.holdSeam { point, _ in await gate.reach(point) }
+
+        // Loading schedules a render, held here once it has the bytes of the white capture.
+        let store = try Store(root: root)
+        try #require(await gate.next(within: .seconds(5)) == .rendered)
+
+        // The capture changes on disk after the render in flight has read it.
+        try twoTonePNG(CGSize(width: 40, height: 30), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+            .write(to: folder.appending(path: "original.png"), options: .atomic)
+        store.reflatten(id)
+
+        // A refresh registers its render before it waits, so what follows is served by that one.
+        try #require(await gate.next(within: .seconds(5)) == .superseded)
+
+        let copy = Task { try await store.flattenedPNG(for: id) }
+        await gate.open()
+        let image = try bitmap(try await copy.value)
+        await FlattenedCache.shared.holdSeam(nil)
+
+        // The capture as it is now, not the one the held render read.
+        #expect(isBlue(image.pixel(x: 35, y: 25)))
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 

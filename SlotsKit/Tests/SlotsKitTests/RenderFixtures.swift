@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import SlotsKit
+@testable import SlotsKit
 import UniformTypeIdentifiers
 
 /// The bytes of one decoded PNG, in RGBA, row 0 at the top.
@@ -267,4 +267,57 @@ func flattenedPNG(in root: URL, _ id: Shot.ID) -> Data? {
 /// Ages a file so a test can say what is newer than what.
 func setModified(_ date: Date, of url: URL) throws {
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+}
+
+// MARK: - Holding the cache
+
+/// Holds `FlattenedCache` at its seams, so a test says exactly when a render runs and can put a
+/// request in the window between a refresh and the render it waits for.
+actor SeamGate {
+    private var arrivals: [FlattenedCache.Seam] = []
+    private var waiter: CheckedContinuation<FlattenedCache.Seam?, Never>?
+    private var parked: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    /// Records a seam, holding a finished render there until the gate opens.
+    func reach(_ point: FlattenedCache.Seam) async {
+        wake(point)
+        guard point == .rendered, !isOpen else { return }
+        await withCheckedContinuation { parked.append($0) }
+    }
+
+    /// Lets every render waiting here run on, and leaves later ones alone.
+    func open() {
+        isOpen = true
+        let waiting = parked
+        parked = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    /// The next seam reached, or nil when the test gives up: a seam that never arrives fails a
+    /// test instead of leaving the suite waiting for it.
+    func next(within limit: Duration) async -> FlattenedCache.Seam? {
+        if !arrivals.isEmpty { return arrivals.removeFirst() }
+        let giveUp = Task {
+            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            self.stopWaiting()
+        }
+        defer { giveUp.cancel() }
+        return await withCheckedContinuation { waiter = $0 }
+    }
+
+    /// Nothing stays held behind a failed expectation, or the next test inherits the wait.
+    private func stopWaiting() {
+        open()
+        wake(nil)
+    }
+
+    private func wake(_ point: FlattenedCache.Seam?) {
+        if let waiter {
+            self.waiter = nil
+            waiter.resume(returning: point)
+        } else if let point {
+            arrivals.append(point)
+        }
+    }
 }
