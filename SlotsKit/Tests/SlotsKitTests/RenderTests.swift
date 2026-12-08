@@ -341,6 +341,46 @@ struct RenderTests {
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
+    @Test func aCopyMadeBeforeTheRefreshReachesTheCacheStillGetsTheNewRender() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            marks: [rectMark(CGRect(x: 4, y: 4, width: 6, height: 6))],
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+        let folder = shotFolder(root, id)
+        let gate = SeamGate()
+        await FlattenedCache.shared.holdSeam { point, _ in await gate.reach(point) }
+
+        // Loading schedules a render; it holds the white capture and waits before it writes.
+        let store = try Store(root: root)
+        try #require(await gate.next(within: .seconds(5)) == .rendered)
+
+        // The capture changes on disk after the render in flight has read it.
+        try twoTonePNG(CGSize(width: 40, height: 30), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+            .write(to: folder.appending(path: "original.png"), options: .atomic)
+
+        // The held render is let go while the Copy waits, so the Copy, not the test, is what
+        // holds this up: nothing between the refresh and the Copy may be awaited.
+        let release = Task.detached {
+            try? await Task.sleep(for: .milliseconds(100))
+            await gate.open()
+        }
+
+        store.reflatten(id)
+        let image = try bitmap(try await store.flattenedPNG(for: id))
+        await release.value
+        await FlattenedCache.shared.holdSeam(nil)
+
+        // The capture as it is now, not the one the render the refresh replaced had read.
+        #expect(isBlue(image.pixel(x: 35, y: 25)))
+        #expect(isRed(image.pixel(x: 6, y: 6)))
+    }
+
     @Test func aLoupeMagnifiesWhatIsUnderItsCentre() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
