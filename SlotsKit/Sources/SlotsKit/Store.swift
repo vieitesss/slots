@@ -24,6 +24,9 @@ public final class Store {
     // Not private: `Store+Flattened.swift` reads `storage` to find a Shot's folder.
     @ObservationIgnored let storage: Storage
     @ObservationIgnored private let writer: FileWriter
+    /// The refresh still running for a Shot, so a read waits for it instead of the render it replaced.
+    /// Not private: `Store+Flattened.swift` is the only place that sets and clears it.
+    @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
     /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
     @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
 
