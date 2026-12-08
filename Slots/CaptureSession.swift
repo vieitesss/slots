@@ -64,17 +64,9 @@ final class CaptureSession {
     // MARK: - Pointer
 
     func pointerMoved(to point: CGPoint) {
-        pointer = point
-        if let screen = screen(containing: point), screen.displayID != keyDisplay {
-            // Keys follow the pointer: a stage on another display is not key yet.
-            keyDisplay = screen.displayID
-            stage.makeKey(on: screen)
-        }
+        follow(point)
         if dragOrigin != nil {
             dragPoint = point
-        }
-        if isWindowMode {
-            highlight(at: point)
         }
     }
 
@@ -86,7 +78,24 @@ final class CaptureSession {
 
     func dragged(to point: CGPoint) {
         guard dragOrigin != nil else { return }
+        // A held button stops `mouseMoved`, so the drag is what moves the `+`
+        // and the guides.
+        follow(point)
         dragPoint = point
+    }
+
+    /// Everything that follows the pointer: the crosshair and the guides, the key
+    /// stage, and the window highlight.
+    private func follow(_ point: CGPoint) {
+        pointer = point
+        if let screen = screen(containing: point), screen.displayID != keyDisplay {
+            // Keys follow the pointer: a stage on another display is not key yet.
+            keyDisplay = screen.displayID
+            stage.makeKey(on: screen)
+        }
+        if isWindowMode {
+            highlight(at: point)
+        }
     }
 
     func released(at point: CGPoint) {
