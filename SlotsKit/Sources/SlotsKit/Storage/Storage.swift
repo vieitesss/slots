@@ -1,0 +1,93 @@
+import CoreGraphics
+import Foundation
+
+/// The plain files under one root folder (ADR 0004).
+///
+/// ```
+/// <root>/
+///   library.json
+///   Shots/<shot id>/
+///     original.png
+///     shot.json
+/// ```
+struct Storage: Sendable {
+    static let originalName = "original.png"
+
+    let root: URL
+
+    var libraryURL: URL { root.appending(path: "library.json") }
+    var shotsDirectory: URL { root.appending(path: "Shots", directoryHint: .isDirectory) }
+
+    func shotDirectory(_ id: Shot.ID) -> URL {
+        shotsDirectory.appending(path: id.uuidString.lowercased(), directoryHint: .isDirectory)
+    }
+
+    func shotURL(_ id: Shot.ID) -> URL {
+        shotDirectory(id).appending(path: "shot.json")
+    }
+
+    // MARK: - Library
+
+    /// The library on disk, or `nil` on a first run.
+    func loadLibrary() throws -> Library? {
+        guard let data = try read(libraryURL) else { return nil }
+        try checkVersion(of: data, file: "library.json")
+        return try Documents.decoder.decode(Documents.LibraryDocument.self, from: data).library()
+    }
+
+    func save(_ library: Library) throws {
+        try write(Documents.encoder.encode(Documents.LibraryDocument(library)), to: libraryURL)
+    }
+
+    // MARK: - Shots
+
+    func loadShot(_ id: Shot.ID) throws -> Shot? {
+        guard let data = try read(shotURL(id)) else { return nil }
+        try checkVersion(of: data, file: "shot.json")
+        return try Documents.decoder.decode(Documents.ShotDocument.self, from: data).shot()
+    }
+
+    /// Writes the Shot's folder completely: the image first, then `shot.json`.
+    ///
+    /// The caller writes `library.json` only after this returns, so the index
+    /// never points at a half-written Shot.
+    func createShot(_ shot: Shot, originalPNG: Data) throws {
+        let folder = shotDirectory(shot.id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try write(originalPNG, to: folder.appending(path: shot.original))
+        try write(Documents.encoder.encode(Documents.ShotDocument(shot)), to: shotURL(shot.id))
+    }
+
+    func deleteShot(_ id: Shot.ID) throws {
+        guard shotFolderExists(id) else { return }
+        try FileManager.default.removeItem(at: shotDirectory(id))
+    }
+
+    /// A Shot whose folder is gone can never be shown again.
+    func shotFolderExists(_ id: Shot.ID) -> Bool {
+        FileManager.default.fileExists(atPath: shotDirectory(id).path)
+    }
+
+    // MARK: - Files
+
+    private func read(_ url: URL) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
+    }
+
+    /// Never leaves a half-written file: the bytes land beside the target and are renamed into place.
+    private func write(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try data.write(to: url, options: .atomic)
+    }
+
+    private func checkVersion(of data: Data, file: String) throws {
+        let probe = try Documents.decoder.decode(Documents.VersionProbe.self, from: data)
+        guard probe.version <= Documents.currentVersion else {
+            throw StorageError.unsupportedVersion(file: file, found: probe.version)
+        }
+    }
+}
