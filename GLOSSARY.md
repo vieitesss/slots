@@ -35,3 +35,7 @@ _Avoid_: Thumbnail, toast, popup
 **Menu bar icon**:
 The app's icon in the macOS menu bar, the always-available entry point to Slots.
 _Avoid_: Toolbar icon, tray icon, status item
+
+**Hotkey**:
+A system-wide keyboard shortcut that triggers a Slots action whatever app is in front. Keys that work only inside a Slots window are not **Hotkeys**.
+_Avoid_: Global shortcut, keybinding
