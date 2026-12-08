@@ -35,8 +35,12 @@ struct Storage: Sendable {
         return try Documents.decoder.decode(Documents.LibraryDocument.self, from: data).library()
     }
 
+    func libraryJSON(_ library: Library) throws -> Data {
+        try Documents.encoder.encode(Documents.LibraryDocument(library))
+    }
+
     func save(_ library: Library) throws {
-        try write(Documents.encoder.encode(Documents.LibraryDocument(library)), to: libraryURL)
+        try write(libraryJSON(library), to: libraryURL)
     }
 
     // MARK: - Shots
@@ -68,6 +72,37 @@ struct Storage: Sendable {
         FileManager.default.fileExists(atPath: shotDirectory(id).path)
     }
 
+    // MARK: - Launch cleanup
+
+    /// Deletes Shot folders the index does not reference, and image files inside a
+    /// Shot folder that its `shot.json` does not reference (spec: crash safety).
+    ///
+    /// Only a launch does this: it is what makes a delete final after a quit, and
+    /// what drops a `flattened.png` cache.
+    func cleanUp(referenced: Set<Shot.ID>, shots: [Shot.ID: Shot]) throws {
+        guard let folders = try? FileManager.default.contentsOfDirectory(atPath: shotsDirectory.path) else { return }
+        for folder in folders {
+            let url = shotsDirectory.appending(path: folder, directoryHint: .isDirectory)
+            guard let id = UUID(uuidString: folder), referenced.contains(id) else {
+                try FileManager.default.removeItem(at: url)
+                continue
+            }
+            guard let shot = shots[id] else { continue }
+            try cleanImages(in: url, keeping: shot.original)
+        }
+    }
+
+    private func cleanImages(in folder: URL, keeping original: String) throws {
+        let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        for name in names ?? [] {
+            let isImage = Self.imageExtensions.contains(URL(filePath: name).pathExtension.lowercased())
+            guard name != original, isImage else { continue }
+            try FileManager.default.removeItem(at: folder.appending(path: name))
+        }
+    }
+
+    private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "gif"]
+
     // MARK: - Files
 
     private func read(_ url: URL) throws -> Data? {
@@ -76,7 +111,7 @@ struct Storage: Sendable {
     }
 
     /// Never leaves a half-written file: the bytes land beside the target and are renamed into place.
-    private func write(_ data: Data, to url: URL) throws {
+    func write(_ data: Data, to url: URL) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
