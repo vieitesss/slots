@@ -21,7 +21,7 @@ public final class Store {
     /// Every Shot the library references, by id.
     public private(set) var shots: [Shot.ID: Shot]
 
-    @ObservationIgnored private let storage: Storage
+    @ObservationIgnored let storage: Storage
 
     public init(root: URL? = nil) throws {
         let storage = Storage(root: root ?? Store.defaultRoot)
@@ -62,6 +62,9 @@ public final class Store {
         if cleaned.pendingShot != nil {
             try filePendingShot()
         }
+
+        // Every Shot's `flattened.png` is brought up to date off the main actor.
+        scheduleFlattenedRebuild()
     }
 
     /// Writes the captured image as the pending Shot, to be filed or discarded from the Preview.
