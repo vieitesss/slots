@@ -23,6 +23,13 @@ enum Documents {
         }
 
         func library() throws -> Library {
+            // The five Slots are the model's invariant, whatever the file says.
+            guard slots.count == Library.slotCount else {
+                throw StorageError.wrongSlotCount(found: slots.count)
+            }
+            guard (1...Library.slotCount).contains(currentSlot) else {
+                throw StorageError.currentSlotOutOfRange(found: currentSlot)
+            }
             switch version {
             case 0:
                 // v0 predates the Preview: it stored no pending Shot, so there is none to file.

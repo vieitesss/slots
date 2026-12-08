@@ -33,26 +33,34 @@ public final class Store {
             library = .firstRun
             try storage.save(library)
         }
-        var shots: [Shot.ID: Shot] = [:]
+        var loadedShots: [Shot.ID: Shot] = [:]
         for id in library.shotIDs {
             if let shot = try storage.loadShot(id) {
-                shots[id] = shot
+                loadedShots[id] = shot
             }
         }
 
         self.storage = storage
+        self.shots = loadedShots
         self.library = library
-        self.shots = shots
+
+        // A Shot whose folder is gone leaves its Slot; a pending Shot with nothing on disk is stale.
+        var cleaned = library
+        cleaned.slots = library.slots.map { slot in
+            var slot = slot
+            slot.shots.removeAll { loadedShots[$0] == nil && storage.shotFolderExists($0) == false }
+            return slot
+        }
+        if let pending = cleaned.pendingShot, loadedShots[pending] == nil {
+            cleaned.pendingShot = nil
+        }
+        if cleaned != library {
+            try commit(cleaned)
+        }
 
         // A Shot captured before a crash is still pending; file it into the Current Slot.
-        if let pending = library.pendingShot {
-            if shots[pending] == nil {
-                // Nothing on disk to file, so the entry is stale.
-                library.pendingShot = nil
-                try commit(library)
-            } else {
-                try filePendingShot()
-            }
+        if cleaned.pendingShot != nil {
+            try filePendingShot()
         }
     }
 
@@ -74,6 +82,10 @@ public final class Store {
         try storage.createShot(shot, originalPNG: png)
 
         var next = library
+        // Only Discard loses a Shot: an earlier pending Shot is filed at once.
+        if let earlier = next.pendingShot, shots[earlier] != nil {
+            next.slots[next.currentSlot - 1].shots.append(earlier)
+        }
         next.pendingShot = shot.id
         try commit(next)
         shots[shot.id] = shot

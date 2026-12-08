@@ -59,9 +59,13 @@ struct Storage: Sendable {
     }
 
     func deleteShot(_ id: Shot.ID) throws {
-        let folder = shotDirectory(id)
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        try FileManager.default.removeItem(at: folder)
+        guard shotFolderExists(id) else { return }
+        try FileManager.default.removeItem(at: shotDirectory(id))
+    }
+
+    /// A Shot whose folder is gone can never be shown again.
+    func shotFolderExists(_ id: Shot.ID) -> Bool {
+        FileManager.default.fileExists(atPath: shotDirectory(id).path)
     }
 
     // MARK: - Files

@@ -34,7 +34,8 @@ extension Mark {
         case ellipse(frame: CGRect)
         case line(from: CGPoint, to: CGPoint)
         case arrow(from: CGPoint, to: CGPoint)
-        case text(text: String, frame: CGRect)
+        /// The frame is the text's box; `fontSize` is its own so the text handle can scale it freely.
+        case text(text: String, frame: CGRect, fontSize: CGFloat)
         /// A freehand stroke.
         case pen(points: [CGPoint])
         /// A wide translucent freehand stroke.
@@ -65,6 +66,7 @@ public enum Ink: String, Codable, CaseIterable, Sendable {
     case red, orange, yellow, green, blue, purple, black, white
 }
 
+/// How thick a mark is drawn; it only picks a text mark's starting `fontSize`.
 public enum Weight: String, Codable, CaseIterable, Sendable {
     case thin, medium, thick
 }
