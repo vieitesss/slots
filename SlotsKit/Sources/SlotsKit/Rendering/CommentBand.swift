@@ -74,12 +74,12 @@ extension CommentBand {
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
         context.saveGState()
-        context.translateBy(x: (width - imageWidth) / 2, y: bandHeight)
+        context.translateBy(x: (width - imageWidth) / 2, y: 0)
         drawUpright(image, in: context, size: CGSize(width: imageWidth, height: imageHeight))
         context.restoreGState()
 
         context.setFillColor(Self.ink)
-        var top = padding
+        var top = imageHeight + padding
         for line in lines {
             Self.draw(line, at: CGPoint(x: padding, y: top), font: font, in: context)
             top += lineHeight
