@@ -1,0 +1,123 @@
+import AppKit
+import ImageIO
+import ScreenCaptureKit
+import UniformTypeIdentifiers
+
+/// ScreenCaptureKit behind the three things a capture needs: the window under the
+/// pointer, a region or a whole screen, and one window. The result is a lossless
+/// PNG at the captured pixel resolution, 2× on a Retina display.
+enum ScreenCapture {
+    enum Failure: Error {
+        /// The captured image would not encode as a PNG.
+        case encoding
+    }
+
+    /// One capture, with the size it covered in points so `scale` can be measured.
+    struct Captured {
+        let image: CGImage
+        let points: CGSize
+
+        var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
+
+        /// Pixels per point, taken from the image itself rather than assumed.
+        var scale: CGFloat { points.width > 0 ? pixelSize.width / points.width : 1 }
+
+        func png() throws -> Data {
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                data,
+                UTType.png.identifier as CFString,
+                1,
+                nil
+            ) else { throw Failure.encoding }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw Failure.encoding }
+            return data as Data
+        }
+    }
+
+    /// What a click would capture, with the frame in AppKit's screen space.
+    struct Target {
+        let window: CGWindowID
+        let frame: NSRect
+    }
+
+    /// The frontmost normal window under a point in Quartz's screen space.
+    ///
+    /// `CGWindowListCopyWindowInfo` is what knows the stacking order; the menu
+    /// bar, the Dock, and Slots' own windows are not candidate targets.
+    static func target(at point: CGPoint) -> Target? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let own = ProcessInfo.processInfo.processIdentifier
+        for window in windows {
+            let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+            guard owner != own else { continue }
+            // Layer 0 is an ordinary window; everything else is chrome.
+            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.width > 0, frame.height > 0, frame.contains(point),
+                  let number = window[kCGWindowNumber as String] as? NSNumber
+            else { continue }
+            return Target(window: number.uint32Value, frame: ScreenCoordinates.appKit(frame))
+        }
+        return nil
+    }
+
+    /// A region, or a whole screen, in AppKit's screen space.
+    static func captured(region: NSRect) async throws -> Captured? {
+        let configuration = SCScreenshotConfiguration()
+        configuration.showsCursor = false
+        let scale = scale(at: CGPoint(x: region.midX, y: region.midY))
+        configuration.width = max(1, Int((region.width * scale).rounded()))
+        configuration.height = max(1, Int((region.height * scale).rounded()))
+        let output = try await SCScreenshotManager.captureScreenshot(
+            rect: ScreenCoordinates.quartz(region),
+            configuration: configuration
+        )
+        guard let image = output.sdrImage else { return nil }
+        return Captured(image: image, points: region.size)
+    }
+
+    /// One window, at its own pixel resolution.
+    static func captured(window: CGWindowID) async throws -> Captured? {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == window }) else { return nil }
+        let configuration = SCScreenshotConfiguration()
+        configuration.showsCursor = false
+        let frame = ScreenCoordinates.appKit(window.frame)
+        let scale = scale(at: CGPoint(x: frame.midX, y: frame.midY))
+        configuration.width = max(1, Int((frame.width * scale).rounded()))
+        configuration.height = max(1, Int((frame.height * scale).rounded()))
+        let output = try await SCScreenshotManager.captureScreenshot(
+            contentFilter: SCContentFilter(desktopIndependentWindow: window),
+            configuration: configuration
+        )
+        guard let image = output.sdrImage else { return nil }
+        return Captured(image: image, points: frame.size)
+    }
+
+    /// Pixels per point of the display holding an AppKit screen point.
+    private static func scale(at point: CGPoint) -> CGFloat {
+        NSScreen.screens.first { $0.frame.contains(point) }?.backingScaleFactor ?? 1
+    }
+}
+
+/// Screen Recording is granted per signed build, never per launch. A capture
+/// without it asks once and stops; the full permission UX is a later item.
+@MainActor
+enum ScreenRecording {
+    private static var asked = false
+
+    static func isGranted() -> Bool {
+        if CGPreflightScreenCaptureAccess() { return true }
+        if !asked {
+            asked = true
+            CGRequestScreenCaptureAccess()
+        }
+        return false
+    }
+}
