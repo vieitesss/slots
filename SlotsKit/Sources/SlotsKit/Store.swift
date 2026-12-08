@@ -21,8 +21,12 @@ public final class Store {
     /// Every Shot the library references, by id.
     public private(set) var shots: [Shot.ID: Shot]
 
-    @ObservationIgnored private let storage: Storage
+    // Not private: `Store+Flattened.swift` reads `storage` to find a Shot's folder.
+    @ObservationIgnored let storage: Storage
     @ObservationIgnored private let writer: FileWriter
+    /// The refresh still running for a Shot, so a read waits for it instead of the render it replaced.
+    /// Not private: `Store+Flattened.swift` is the only place that sets and clears it.
+    @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
     /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
     @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
 
@@ -78,6 +82,9 @@ public final class Store {
 
         // Launch cleanup: what the index no longer references goes (spec: crash safety).
         try storage.cleanUp(referenced: Set(library.shotIDs), shots: shots)
+
+        // Every Shot's `flattened.png` is brought up to date off the main actor.
+        scheduleFlattenedRebuild()
     }
 
     /// Writes the captured image as the pending Shot, to be filed or discarded from the Preview.
@@ -268,6 +275,8 @@ public final class Store {
     /// Writes everything waiting and finalises the deletes still undoable: the app is quitting.
     public func flushForQuit() async throws {
         try await writer.flush()
+        // A flattened render still in flight finishes before the app goes away.
+        await flattenAllShots()
         for id in deleted.keys {
             try storage.deleteShot(id)
         }
