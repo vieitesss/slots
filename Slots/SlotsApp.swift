@@ -12,7 +12,7 @@ struct SlotsApp: App {
     /// status menu) borrows it through `SettingsWindow.open`.
     private var settingsWindow: some Scene {
         SettingsWindow.open = {
-            NSApp.activate()
+            Activation.activate()
             openWindow(id: SettingsWindow.id)
         }
         return Window(SettingsWindow.title, id: SettingsWindow.id) {

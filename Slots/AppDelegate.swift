@@ -103,6 +103,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// A refused `library.json` stops launch instead of being overwritten.
+    /// The alert's window is ordered front first: activation requested while
+    /// Slots owns no window is refused, and `runModal` would then show the
+    /// alert behind whatever app was frontmost.
     private func presentLibraryFailure(_ error: any Error) {
         let alert = NSAlert()
         alert.alertStyle = .critical
@@ -113,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Slots left the file untouched and will quit.
             """
         alert.addButton(withTitle: "Quit")
-        NSApp.activate()
+        alert.window.makeKeyAndOrderFront(nil)
+        Activation.activate()
         alert.runModal()
         NSApp.terminate(nil)
     }
