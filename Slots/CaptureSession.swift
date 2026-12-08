@@ -23,15 +23,17 @@ final class CaptureSession {
     private(set) var isCapturing = false
 
     private let store: Store
-    private let stage = Stage()
+    private let stage: Stage
     private var highlightedID: CGWindowID?
     private var keyDisplay: CGDirectDisplayID?
 
     /// A press that moves less than this is a click, and a click takes a window.
     private static let clickDistance: CGFloat = 3
 
-    init(store: Store) {
+    /// One stage, shared with every surface that draws on it (ADR 0006).
+    init(store: Store, stage: Stage) {
         self.store = store
+        self.stage = stage
     }
 
     /// The Capture item, and later the Capture Hotkey: a trigger during a capture

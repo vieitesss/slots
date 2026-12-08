@@ -4,6 +4,8 @@ import SlotsKit
 /// Owns the `Store` and the Menu bar icon. The SwiftUI `App` only declares scenes.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// One stage panel per screen for every transient surface (ADR 0006).
+    private let stage = Stage()
     private var store: Store?
     private var captureSession: CaptureSession?
     private var statusItem: NSStatusItem?
@@ -17,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         self.store = store
-        captureSession = CaptureSession(store: store)
+        captureSession = CaptureSession(store: store, stage: stage)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
