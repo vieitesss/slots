@@ -16,6 +16,10 @@ _Avoid_: Annotation, drawing
 Free text attached to a **Shot**, kept separate from its pixels.
 _Avoid_: Note, caption, annotation
 
+**Comment band**:
+The strip under a copied image where its **Comment**, or a **Slot**'s **Comments**, are drawn as text.
+_Avoid_: Caption
+
 **Slot**:
 One of a fixed set of numbered, renamable places, holding an ordered list of zero or more **Shots**. Each **Shot** belongs to exactly one **Slot**.
 _Avoid_: Collection, album, folder
