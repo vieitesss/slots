@@ -5,6 +5,7 @@ import SlotsKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: Store?
+    private var captureSession: CaptureSession?
     private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         self.store = store
+        captureSession = CaptureSession(store: store)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
@@ -70,9 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // Capture and Open Slots gain their actions with later items.
-        let capture = NSMenuItem(title: "Capture", action: nil, keyEquivalent: "")
-        capture.isEnabled = false
+        // The right-click Capture item is the fallback while the Capture Hotkey is
+        // in use by another app; Open Slots gains its action with a later item.
+        let capture = NSMenuItem(
+            title: "Capture",
+            action: #selector(startCapture(_:)),
+            keyEquivalent: ""
+        )
+        capture.target = self
         menu.addItem(capture)
         let openSlots = NSMenuItem(title: "Open Slots", action: nil, keyEquivalent: "")
         openSlots.isEnabled = false
@@ -92,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quit.target = self
         menu.addItem(quit)
         return menu
+    }
+
+    @objc private func startCapture(_ sender: Any?) {
+        captureSession?.start()
     }
 
     @objc private func openSettings(_ sender: Any?) {
