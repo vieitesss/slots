@@ -492,6 +492,23 @@ struct StoreTests {
         #expect(try Data(contentsOf: shotFolder(root, moved).appending(path: "shot.json")) == shotFile)
     }
 
+    @Test func movingAShotAppendsItAfterTheShotsAlreadyInTheTargetSlot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let first = try capture(store, into: 5)
+        let second = try capture(store, into: 5)
+        let moved = try capture(store)
+
+        await store.moveShot(moved, to: 5)
+
+        // The end of the target Slot, after the Shots already there.
+        #expect(store.library.slots[4].shots == [first, second, moved])
+        try await store.flush()
+        #expect(try slotsOnDisk(root)[4]["shots"] as? [String] == [first, second, moved].map(\.uuidString))
+    }
+
     @Test func reorderingMovesAShotWithinItsSlotOnly() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -561,6 +578,22 @@ struct StoreTests {
         #expect(try slotsOnDisk(root)[0]["name"] as? String == "Login bug")
     }
 
+    @Test func anEditWritesItselfOnceTheDebounceIsOver() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root, debounce: .milliseconds(50))
+        await store.renameSlot(1, to: "Login bug")
+        #expect(try slotsOnDisk(root)[0]["name"] == nil)
+
+        // No `flush()`: the writer's own timer puts it on disk.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while ContinuousClock.now < deadline, try slotsOnDisk(root)[0]["name"] == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(try slotsOnDisk(root)[0]["name"] as? String == "Login bug")
+    }
+
     @Test func anEditWaitingForTheDebounceIsNotOvertaken() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -609,6 +642,29 @@ struct StoreTests {
         #expect(try slotsOnDisk(root)[0]["shots"] as? [String] == [deleted.uuidString])
     }
 
+    @Test func aFlushWhileTheToastIsUpLeavesTheDeletedShotsFolderAndItsUndo() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let deleted = try capture(store)
+        let kept = try capture(store)
+
+        try store.deleteShot(deleted)
+        // Done or close flushes the pending writes; the toast is still up, so the folder stays.
+        try await store.flush()
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, deleted).path))
+
+        try store.undoDelete(deleted)
+        #expect(store.library.slots[0].shots == [deleted, kept])
+        #expect(store.shots[deleted] != nil)
+
+        // A quit writes what is waiting and finalises the delete still undoable.
+        try store.deleteShot(deleted)
+        try await store.flushForQuit()
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, deleted).path) == false)
+    }
+
     @Test func severalDeletesStayUndoableAndAFlushOnQuitFinalisesThem() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -630,7 +686,7 @@ struct StoreTests {
 
         // A quit: the pending writes land and the undo still open is finalised.
         try store.deleteShot(second)
-        try await store.flush()
+        try await store.flushForQuit()
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, second).path) == false)
 
         let reloaded = try Store(root: root)
@@ -668,6 +724,21 @@ struct StoreTests {
         #expect(try libraryOnDisk(root)["currentSlot"] as? Int == 4)
     }
 
+    @Test func clearingAnEmptyNamedSlotResetsItsName() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root, debounce: .seconds(60))
+        await store.renameSlot(2, to: "Login bug")
+        try await store.flush()
+
+        // No Shots to delete, but the name still goes back to the default.
+        try store.clearSlot(2)
+
+        #expect(store.library.slots[1] == Slot())
+        #expect(try slotsOnDisk(root)[1]["name"] == nil)
+    }
+
     @Test func launchCleanupRemovesUnreferencedFoldersAndImages() throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -692,8 +763,9 @@ struct StoreTests {
         _ = try Store(root: root)
 
         #expect(FileManager.default.fileExists(atPath: orphan.path) == false)
-        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "flattened.png").path) == false)
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "original-abandoned.png").path) == false)
+        // The `flattened.png` cache is regenerable, not abandoned: it survives a launch.
+        #expect(try Data(contentsOf: folder.appending(path: "flattened.png")) == capturedPNG)
         // What `shot.json` references stays.
         #expect(try Data(contentsOf: folder.appending(path: "original.png")) == capturedPNG)
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "shot.json").path))

@@ -12,6 +12,8 @@ import Foundation
 /// ```
 struct Storage: Sendable {
     static let originalName = "original.png"
+    /// The cache of a Shot drawn in with its crop applied: regenerated when it is missing or stale.
+    static let flattenedName = "flattened.png"
 
     let root: URL
 
@@ -78,7 +80,7 @@ struct Storage: Sendable {
     /// Shot folder that its `shot.json` does not reference (spec: crash safety).
     ///
     /// Only a launch does this: it is what makes a delete final after a quit, and
-    /// what drops a `flattened.png` cache.
+    /// what drops an abandoned original.
     func cleanUp(referenced: Set<Shot.ID>, shots: [Shot.ID: Shot]) throws {
         guard let folders = try? FileManager.default.contentsOfDirectory(atPath: shotsDirectory.path) else { return }
         for folder in folders {
@@ -92,11 +94,13 @@ struct Storage: Sendable {
         }
     }
 
+    /// The `flattened.png` cache stays: it is not an abandoned image, and a missing one is regenerated anyway.
     private func cleanImages(in folder: URL, keeping original: String) throws {
         let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        let kept: Set<String> = [original, Self.flattenedName]
         for name in names ?? [] {
             let isImage = Self.imageExtensions.contains(URL(filePath: name).pathExtension.lowercased())
-            guard name != original, isImage else { continue }
+            guard kept.contains(name) == false, isImage else { continue }
             try FileManager.default.removeItem(at: folder.appending(path: name))
         }
     }

@@ -248,20 +248,25 @@ public final class Store {
             library.slots.indices.contains(slotNumber - 1),
             "Slot numbers run from 1 to \(Library.slotCount)"
         )
-        let cleared = library.slots[slotNumber - 1].shots
-        guard cleared.isEmpty == false else { return }
+        let slot = library.slots[slotNumber - 1]
+        guard slot.shots.isEmpty == false || slot.name != nil else { return }
 
         var next = library
         next.slots[slotNumber - 1] = Slot()
         try commit(next)
-        for id in cleared {
+        for id in slot.shots {
             try storage.deleteShot(id)
             shots[id] = nil
         }
     }
 
-    /// Writes everything waiting and finalises the deletes still undoable: Done, close, and quit.
+    /// Writes everything waiting. A delete whose toast is still up stays undoable: Done and close use this.
     public func flush() async throws {
+        try await writer.flush()
+    }
+
+    /// Writes everything waiting and finalises the deletes still undoable: the app is quitting.
+    public func flushForQuit() async throws {
         try await writer.flush()
         for id in deleted.keys {
             try storage.deleteShot(id)
