@@ -4,6 +4,14 @@ import Foundation
 enum HotkeyAction: UInt32, CaseIterable, Sendable {
     case capture = 1
     case openPalette = 2
+
+    /// The action's name as the recorder and the refusal explain it.
+    var name: String {
+        switch self {
+        case .capture: "Capture"
+        case .openPalette: "Open palette"
+        }
+    }
 }
 
 /// A system-wide keyboard shortcut: one virtual key plus the modifiers held with it.

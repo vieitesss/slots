@@ -51,10 +51,13 @@ final class Hotkeys {
 
     /// Rebinds at runtime: the old binding goes, the new one is registered, the state follows.
     ///
-    /// Returns the refusal reason and saves nothing when Slots won't register the shortcut.
+    /// Returns the refusal reason and saves nothing when Slots won't register the shortcut,
+    /// including when the other Hotkey already holds it: the old binding stays registered
+    /// and saved.
     @discardableResult
     func rebind(_ action: HotkeyAction, to hotkey: Hotkey) -> String? {
         if let refusal = hotkey.refusal { return refusal }
+        if let refusal = duplicate(hotkey, for: action) { return refusal }
         unregister(action)
         switch action {
         case .capture: settings.setCapture(hotkey)
@@ -80,6 +83,11 @@ final class Hotkeys {
             set(.refused(refusal), for: action)
             return
         }
+        // A duplicate saved by hand: Capture keeps the shortcut and Open palette is refused.
+        if action == .openPalette, let refusal = duplicate(hotkey, for: action) {
+            set(.refused(refusal), for: action)
+            return
+        }
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(
             hotkey.keyCode,
@@ -100,6 +108,13 @@ final class Hotkeys {
     private func unregister(_ action: HotkeyAction) {
         guard let reference = registrations.removeValue(forKey: action) else { return }
         UnregisterEventHotKey(reference)
+    }
+
+    /// The reason `hotkey` can't go to `action` because the other Hotkey holds it.
+    private func duplicate(_ hotkey: Hotkey, for action: HotkeyAction) -> String? {
+        let other: HotkeyAction = action == .capture ? .openPalette : .capture
+        guard settings.hotkey(for: other) == hotkey else { return nil }
+        return "Already used by \(other.name)."
     }
 
     private func set(_ state: State, for action: HotkeyAction) {
