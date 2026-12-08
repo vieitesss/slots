@@ -3,11 +3,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The Comment band a Copy draws below the image.
-///
-/// Copy is a later item: `Renderer.render` takes the band but draws nothing for it yet.
-public struct CommentBand: Sendable {}
-
 /// Anything that stops a Shot being flattened into an image.
 public enum RenderError: Error, Equatable {
     /// The Store holds no Shot with that id.
@@ -50,7 +45,10 @@ enum Renderer {
 
         drawUpright(original, in: context, size: imageSize)
         shot.markup.draw(in: context, magnifying: original, imageSize: imageSize)
-        return context.makeImage()
+        guard let image = context.makeImage() else { return nil }
+        // A Comment band is copy time only: drawn below the image, never cached.
+        guard let band, band.hasContent else { return image }
+        return band.drawn(below: image)
     }
 
     /// The bitmap size of a span of points, or nil when it is not a usable one.
