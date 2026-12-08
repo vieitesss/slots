@@ -1,0 +1,120 @@
+import AppKit
+import SlotsKit
+
+/// Owns the `Store` and the Menu bar icon. The SwiftUI `App` only declares scenes.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var store: Store?
+    private var statusItem: NSStatusItem?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let store: Store
+        do {
+            store = try Store()
+        } catch {
+            presentLibraryFailure(error)
+            return
+        }
+        self.store = store
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.target = self
+        item.button?.action = #selector(statusButtonClicked(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        statusItem = item
+        trackCurrentSlot()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store else { return .terminateNow }
+        Task {
+            do {
+                try await store.flushForQuit()
+            } catch {
+                // A failed write must not trap the app open: report it and quit.
+                FileHandle.standardError.write(Data("Slots could not write on quit: \(error)\n".utf8))
+            }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`.
+    private func trackCurrentSlot() {
+        guard let store else { return }
+        withObservationTracking {
+            showCurrentSlot(store.library.currentSlot)
+        } onChange: { [weak self] in
+            // Fires before the write lands; re-reading on the next main-actor turn sees it.
+            Task { @MainActor in self?.trackCurrentSlot() }
+        }
+    }
+
+    private func showCurrentSlot(_ slot: Int) {
+        statusItem?.button?.image = NSImage(
+            systemSymbolName: "\(slot).square",
+            accessibilityDescription: "Slot \(slot)"
+        )
+    }
+
+    @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else { return }
+        let isSecondaryClick = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
+        // A left click opens the palette once it exists.
+        guard isSecondaryClick else { return }
+        let menu = makeMenu()
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        // Capture and Open Slots gain their actions with later items.
+        let capture = NSMenuItem(title: "Capture", action: nil, keyEquivalent: "")
+        capture.isEnabled = false
+        menu.addItem(capture)
+        let openSlots = NSMenuItem(title: "Open Slots", action: nil, keyEquivalent: "")
+        openSlots.isEnabled = false
+        menu.addItem(openSlots)
+
+        menu.addItem(.separator())
+        let settings = NSMenuItem(
+            title: "Settings…",
+            action: #selector(openSettings(_:)),
+            keyEquivalent: ","
+        )
+        settings.target = self
+        menu.addItem(settings)
+
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Slots", action: #selector(quit(_:)), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        return menu
+    }
+
+    @objc private func openSettings(_ sender: Any?) {
+        SettingsWindow.open?()
+    }
+
+    @objc private func quit(_ sender: Any?) {
+        NSApp.terminate(nil)
+    }
+
+    /// A refused `library.json` stops launch instead of being overwritten.
+    private func presentLibraryFailure(_ error: any Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Slots can't open your library."
+        alert.informativeText = """
+            \(error.localizedDescription)
+
+            Slots left the file untouched and will quit.
+            """
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate()
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+}
