@@ -66,12 +66,19 @@ final class Stage {
         isPresented = true
         sync()
         for surface in surfaces {
-            surface.host.rootView = content(surface.screen)
-            surface.panel.keyHandler = keyHandler
-            surface.panel.alphaValue = 1
-            surface.panel.ignoresMouseEvents = false
-            surface.panel.orderFrontRegardless()
+            show(surface)
         }
+    }
+
+    /// Draws one surface's content and puts it in the presented state: visible,
+    /// taking the mouse, and in front. A surface made while the stage is presented
+    /// gets this too, so a screen that arrives mid-capture is live at once.
+    private func show(_ surface: Surface) {
+        surface.host.rootView = content?(surface.screen) ?? AnyView(EmptyView())
+        surface.panel.keyHandler = keyHandler
+        surface.panel.alphaValue = 1
+        surface.panel.ignoresMouseEvents = false
+        surface.panel.orderFrontRegardless()
     }
 
     /// Becomes key without activating Slots, and only while a surface needs keys.
@@ -144,9 +151,10 @@ final class Stage {
         host.safeAreaRegions = []
         panel.contentView = host
         panel.setFrame(screen.frame, display: false)
-        if isPresented, let content {
-            host.rootView = content(screen)
+        let surface = Surface(screen: screen, panel: panel, host: host)
+        if isPresented {
+            show(surface)
         }
-        return Surface(screen: screen, panel: panel, host: host)
+        return surface
     }
 }
