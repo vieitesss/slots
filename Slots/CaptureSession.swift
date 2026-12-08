@@ -213,10 +213,10 @@ final class CaptureSession {
         keyDisplay = nil
     }
 
-    /// Follows the window under the pointer while in window mode. A pointer still
-    /// inside the highlighted window is still over it.
+    /// Follows the window under the pointer while in window mode. The answer must
+    /// be the window a click would take, which is the frontmost one at the point:
+    /// a still-highlighted window is not a reason to skip one in front of it.
     private func highlight(at point: CGPoint) {
-        if let highlightedWindow, highlightedWindow.contains(point) { return }
         let target = ScreenCapture.target(at: ScreenCoordinates.quartz(point))
         guard target?.window != highlightedID else { return }
         highlightedID = target?.window
