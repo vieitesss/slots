@@ -4,7 +4,7 @@
 /// `⌃`-click as a right-mouse click whose flags arrive with no `⌃` left in them, so a rule that
 /// reads the modifiers alone sends that click to the palette.
 public enum MenuBarClick: Equatable, Sendable {
-    /// The button of the status item that sent its action.
+    /// The button of the Menu bar icon that sent its action.
     public enum Button: Equatable, Sendable {
         case left
         case right
