@@ -62,6 +62,15 @@ final class CaptureSession {
             cancel()
             return
         }
+        // A normal trigger is not a Re-capture: an answer still pending from one is dropped
+        // here, so this capture files a Shot rather than being handed to an editor that may
+        // already be gone (spec 24, Re-capture).
+        finishRecapture(nil)
+        captureOncePermitted()
+    }
+
+    /// Starts the capture, reading the permission again first when the last reading said no.
+    private func captureOncePermitted() {
         guard permissions.screenRecording else {
             // The reading is a moment old at worst, but a permission granted since it
             // was taken must not be refused: read it again before saying no.
@@ -102,13 +111,13 @@ final class CaptureSession {
     /// with the image handed back instead of filed, and no Preview (spec 24, Re-capture).
     /// Esc, a cancelled drag, or a trigger that closes the flow reports `nil`.
     func startRecapture(_ result: @escaping @MainActor (ScreenCapture.Captured?) -> Void) {
+        recapture = result
         guard !isCapturing, !isMissingScreenRecording else {
             // Nothing can capture now, and the editor is already hidden: it hears at once.
-            result(nil)
+            finishRecapture(nil)
             return
         }
-        recapture = result
-        start()
+        captureOncePermitted()
     }
 
     /// Hands Re-capture's answer back, once: whatever ends the flow, the editor hears about it.
@@ -122,6 +131,21 @@ final class CaptureSession {
     func cancel() {
         end()
         finishRecapture(nil)
+    }
+
+    /// Ends a Re-capture that has not answered yet — running, at its missing-Screen-Recording
+    /// panel, or still waiting on the permission reading — through the same paths a cancel takes,
+    /// so the cursor comes back and the flow resets. A Hotkey that ends the editor without
+    /// starting a capture calls this first.
+    func cancelRecapture() {
+        guard recapture != nil else { return }
+        if isMissingScreenRecording {
+            dismissMissingScreenRecording()
+        } else if isCapturing {
+            cancel()
+        } else {
+            finishRecapture(nil)
+        }
     }
 
     // MARK: - Missing Screen Recording
