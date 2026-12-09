@@ -395,6 +395,56 @@ struct CopyTests {
         #expect(FileManager.default.fileExists(atPath: clipboardFolder.path) == false)
     }
 
+    @Test func copiesAtOnceAllSucceedWhileTheOldFoldersGo() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let copies = caches.appending(path: "Copies", directoryHint: .isDirectory)
+
+        // No Comment: a band would draw the Comment, and the first band of a run is a CoreText
+        // font lookup that is not what this test is about.
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 400, height: 300),
+            scale: 1,
+            comment: "",
+            original: try twoTonePNG(CGSize(width: 400, height: 300), top: (0.2, 0.8, 0.35), bottom: (0, 0.48, 1))
+        )
+        let store = try Store(root: root, caches: caches, pasteboard: Self.privatePasteboard())
+
+        // Two quick ⌘C presses, or a Copy and a drag-out, sweep the same day-old folders at the same
+        // time: whichever sweep loses the race finds the folder already gone, which is not a failure.
+        var failures: [String] = []
+        for round in 1...5 {
+            var stale: [URL] = []
+            for index in 0..<12 {
+                let folder = copies.appending(path: "old-\(round)-\(index)", directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try setModified(.now.addingTimeInterval(-25 * 60 * 60), of: folder)
+                stale.append(folder)
+            }
+
+            let copiesAtOnce = (0..<8).map { _ in
+                Task { @MainActor () -> String? in
+                    do {
+                        try await store.copy(id)
+                        return nil
+                    } catch {
+                        return "\(error)"
+                    }
+                }
+            }
+            for copy in copiesAtOnce {
+                if let failure = await copy.value { failures.append(failure) }
+            }
+            let survived = stale.filter { FileManager.default.fileExists(atPath: $0.path) }
+            #expect(survived.isEmpty, "day-old copy folders survived round \(round): \(survived)")
+        }
+
+        #expect(failures.count == 0, "\(failures.count) of 40 concurrent copies failed, first: \(failures.first ?? "")")
+    }
+
     @Test func aLongCommentWrapsInsteadOfBeingTruncated() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -460,11 +510,67 @@ struct CopyTests {
         let files = try await store.copyFiles(forSlot: 2)
         #expect(files.map(\.lastPathComponent) == ["slot-2-1.png", "slot-2-2.png"])
     }
+    @Test func copySlotDoesNotWaitForARenderOfAShotInAnotherSlot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let pasteboard = Self.privatePasteboard()
+
+        let first = try copyShot(in: root, comment: "first")
+        let second = try copyShot(in: root, comment: "second")
+        let elsewhere = try copyShot(in: root, comment: "in another Slot")
+        try writeLibrary(in: root, slots: [("Login bug", [first, second]), (nil, [elsewhere])])
+
+        // The other Slot's Shot has a render in flight that finishes only when this test lets it.
+        let held = shotFolder(root, elsewhere).appending(path: FlattenedCache.fileName)
+        let gate = SeamGate()
+        await FlattenedCache.shared.holdSeam(for: held) { point, _ in await gate.reach(point) }
+        let release = GateRelease()
+
+        let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
+        try #require(await gate.next(within: .seconds(5)) == .rendered)
+
+        // Let go well after the copy should be done: a Copy Slot that waits for that render fails
+        // on the flag instead of leaving the suite waiting for it.
+        let guardian = Task.detached {
+            try? await Task.sleep(for: .seconds(1))
+            await release.open()
+            await gate.open()
+        }
+
+        try await store.copySlot(1)
+        let waited = await release.isOpen
+        await guardian.value
+        await gate.open()
+        await FlattenedCache.shared.holdSeam()
+
+        #expect(waited == false, "Copy Slot waited for a render of a Shot in another Slot")
+        let items = try #require(pasteboard.pasteboardItems)
+        #expect(items.count == 2)
+        let names = try items.map { item -> String in
+            let string = try #require(item.string(forType: .fileURL))
+            return try #require(URL(string: string)).lastPathComponent
+        }
+        #expect(names == ["login-bug-1.png", "login-bug-2.png"])
+        for item in items {
+            let png = try #require(item.data(forType: .png))
+            #expect(try bitmap(png).width == 800)
+        }
+    }
 }
 
 // MARK: - Helpers
 
 extension CopyTests {
+    /// Whether the held render has been let go, so a copy that waited for it can be told from one
+    /// that did not.
+    private actor GateRelease {
+        private(set) var isOpen = false
+
+        func open() { isOpen = true }
+    }
+
     /// A pasteboard of its own for each test, so no run reads another's items.
     static func privatePasteboard() -> NSPasteboard {
         NSPasteboard(name: .init(UUID().uuidString))

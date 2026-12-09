@@ -5,6 +5,12 @@ import Foundation
 ///
 /// Image copies carry no text: a paste target that takes both would show the Comment twice.
 struct ClipboardWriter {
+    /// One file of a Copy: where it was written, and the PNG bytes it holds.
+    struct File: Sendable {
+        let url: URL
+        let png: Data
+    }
+
     let pasteboard: NSPasteboard
 
     init(pasteboard: NSPasteboard = .general) {
@@ -13,7 +19,7 @@ struct ClipboardWriter {
 
     /// One item per file: `public.file-url` to the temp PNG, and the same PNG as `public.png`.
     @discardableResult
-    func write(files: [URL]) -> Bool {
+    func write(files: [File]) -> Bool {
         pasteboard.clearContents()
         guard !files.isEmpty else { return true }
         return pasteboard.writeObjects(files.map(Self.item(for:)))
@@ -38,12 +44,10 @@ struct ClipboardWriter {
         return folders
     }
 
-    private static func item(for url: URL) -> NSPasteboardItem {
+    private static func item(for file: File) -> NSPasteboardItem {
         let item = NSPasteboardItem()
-        item.setString(url.absoluteString, forType: .fileURL)
-        if let data = try? Data(contentsOf: url) {
-            item.setData(data, forType: .png)
-        }
+        item.setString(file.url.absoluteString, forType: .fileURL)
+        item.setData(file.png, forType: .png)
         return item
     }
 }
