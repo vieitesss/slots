@@ -40,10 +40,15 @@ enum SystemSettings {
     /// The one repeat the window move is given, once the window has settled.
     private static let settleDelay: Duration = .milliseconds(400)
 
+    /// The one bring-forward in flight. A new Allow… cancels it, so two flows never
+    /// quit and reopen System Settings over each other.
+    private static var bringForward: Task<Void, Never>?
+
     /// Opens `pane` and brings its window to the front. Every Allow… takes this path.
     static func open(_ pane: Pane) {
         NSWorkspace.shared.open(pane.url)
-        Task { await bringToFront(pane) }
+        bringForward?.cancel()
+        bringForward = Task { await bringToFront(pane) }
     }
 
     /// Whether System Settings is running, which is what keeps the grant bar up: the
@@ -82,16 +87,21 @@ enum SystemSettings {
 
     private static func bringToFront(_ pane: Pane) async {
         try? await Task.sleep(for: appearDelay)
+        // A cancelled task stops before it touches System Settings, which the flow that
+        // replaced it is now handling.
+        guard !Task.isCancelled else { return }
         guard AXIsProcessTrusted() else {
             // No Accessibility, so the window cannot be moved into view: quit it and
             // reopen the pane, which puts it in front at its last saved frame.
             running()?.terminate()
             try? await Task.sleep(for: settleDelay)
+            guard !Task.isCancelled else { return }
             NSWorkspace.shared.open(pane.url)
             return
         }
         reveal()
         try? await Task.sleep(for: settleDelay)
+        guard !Task.isCancelled else { return }
         reveal()
     }
 
