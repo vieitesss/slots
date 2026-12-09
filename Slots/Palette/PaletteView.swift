@@ -39,6 +39,8 @@ struct PaletteView: View {
             large
             commentField
             footer
+            deleteToast
+            clearConfirmation
             if palette.isShowingKeyHints { keyHints }
         }
         .frame(
@@ -97,27 +99,87 @@ struct PaletteView: View {
     }
 
     private func chip(_ slot: Int) -> some View {
+        Group {
+            if palette.renamingSlot == slot {
+                chipBody(slot)
+            } else {
+                Button { palette.viewSlot(slot) } label: { chipBody(slot) }
+                    .buttonStyle(.plain)
+            }
+        }
+        .contextMenu { slotMenu(slot) }
+        .help(chipHelp(slot))
+    }
+
+    /// One chip's content: the number, then either the name or the field renaming it
+    /// (spec 24, story 99).
+    private func chipBody(_ slot: Int) -> some View {
         let isCurrent = slot == palette.currentSlot
-        return Button { palette.viewSlot(slot) } label: {
-            HStack(spacing: 5) {
-                Text("\(slot)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+        return HStack(spacing: 5) {
+            Text("\(slot)")
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+            if palette.renamingSlot == slot {
+                SlotRenameField(palette: palette)
+            } else {
                 Text(palette.slotLabel(slot))
                     .font(.system(size: 11, weight: isCurrent ? .semibold : .regular))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help(isCurrent ? "Slot \(slot), the Current Slot" : "View Slot \(slot)")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func chipHelp(_ slot: Int) -> String {
+        slot == palette.currentSlot ? "Slot \(slot), the Current Slot" : "View Slot \(slot)"
+    }
+
+    // MARK: - The menus
+
+    /// A Shot's menu, on its card and on the large view: the three ways to copy it, the way to
+    /// another Slot, and Delete (spec 24, Palette, Slot management).
+    private func shotMenu(_ id: Shot.ID) -> some View {
+        Group {
+            Button("Copy") { palette.copy(id) }
+            Button("Copy Image") { palette.copyImage(id) }
+            Button("Copy Comment") { palette.copyComment(id) }
+                .disabled(!palette.canCopyComment(id))
+            Menu("Move to…") {
+                ForEach(otherSlots(than: id), id: \.self) { slot in
+                    Button(palette.slotLabel(slot)) { palette.moveShot(id, to: slot) }
+                }
+            }
+            Divider()
+            Button("Delete") { palette.deleteShot(id) }
+        }
+    }
+
+    /// The four Slots a Shot can be moved to: every one but the Slot it already sits in.
+    private func otherSlots(than id: Shot.ID) -> [Int] {
+        let held = palette.slotHolding(id)
+        return (1...Library.slotCount).filter { $0 != held }
+    }
+
+    /// A Slot's menu, on its chip: the two ways to copy the Slot, Rename, and Clear Slot
+    /// (spec 24, Palette, Slot management). An empty Slot copies nothing.
+    private func slotMenu(_ slot: Int) -> some View {
+        Group {
+            Button("Copy Slot") { palette.copySlot(slot) }
+                .disabled(!palette.hasShots(slot))
+            Button("Copy Slot Comments") { palette.copySlotComments(slot) }
+                .disabled(!palette.canCopySlotComments(slot))
+            Divider()
+            Button("Rename") { palette.startRename(slot) }
+            Button("Clear Slot…") { palette.requestClearSlot(slot) }
+                .disabled(!palette.hasShots(slot))
+        }
     }
 
     // MARK: - The stack
@@ -155,6 +217,7 @@ struct PaletteView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { palette.selectCard(at: distance) }
+            .contextMenu { if let id { shotMenu(id) } }
             .help(distance == 0 ? "Selected Shot" : "Select this Shot")
             .position(x: frame.midX, y: frame.midY)
     }
@@ -194,6 +257,7 @@ struct PaletteView: View {
                 .clipShape(
                     RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous)
                 )
+                .contextMenu { if let id = palette.selectedShot { shotMenu(id) } }
                 .position(x: frame.midX, y: frame.midY)
         } else {
             // The Shot's image is on its way: the room it takes stays empty rather than
@@ -288,6 +352,68 @@ struct PaletteView: View {
         .position(x: size.width / 2, y: size.height / 2)
     }
 
+    // MARK: - The toast and the confirmation
+
+    /// The undo toast: one line saying what went, and the way back, for five seconds
+    /// (spec 24, story 98). It shares the footer's row, so a delete moves nothing.
+    @ViewBuilder
+    private var deleteToast: some View {
+        if palette.deletedForUndo != nil {
+            let frame = PaletteLayout.toastFrame(showingBanner: showsBanner)
+            HStack(spacing: 10) {
+                Text("Shot deleted")
+                    .font(.system(size: 11))
+                Spacer(minLength: 0)
+                Button("Undo") { palette.undoDelete() }
+                    .buttonStyle(.glass)
+                    .controlSize(.mini)
+                    .help("Bring the Shot back")
+            }
+            .padding(.horizontal, 10)
+            .frame(width: frame.width, height: frame.height)
+            .glassEffect(.regular, in: Capsule())
+            .position(x: frame.midX, y: frame.midY)
+        }
+    }
+
+    /// Clear Slot asks before it deletes, naming the count and the Slot (spec 24, story 100).
+    /// Its card covers the panel and takes the clicks under it, so nothing behind it is pressed
+    /// while the question stands.
+    @ViewBuilder
+    private var clearConfirmation: some View {
+        if palette.isConfirmingClear {
+            let frame = PaletteLayout.confirmationFrame()
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                VStack(spacing: 14) {
+                    Text(palette.clearSlotQuestion)
+                        .font(.system(size: 12, weight: .medium))
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 8) {
+                        Button("Cancel") { palette.cancelClearSlot() }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                        Button("Clear") { palette.confirmClearSlot() }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(16)
+                .frame(width: frame.width, height: frame.height)
+                .glassEffect(
+                    .regular,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .position(x: frame.midX, y: frame.midY)
+            }
+            .frame(width: palette.panelSize.width, height: palette.panelSize.height)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Clear Slot")
+        }
+    }
+
     /// The selected Shot's Comment, in the field under it. The panel's key handler decides when
     /// the field has the keys, so the field itself only follows the palette's focus.
     private var commentField: some View {
@@ -295,5 +421,32 @@ struct PaletteView: View {
         return PaletteCommentField(palette: palette)
             .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)
+    }
+}
+
+/// A Slot's name while it is being renamed: a plain field on its chip, `↩` to keep the name and
+/// `Esc` to leave it as it was (spec 24, story 99).
+///
+/// The panel's key handler owns the two ways out, so the field only follows
+/// `Palette.renamingSlot` and reports what is typed.
+private struct SlotRenameField: View {
+    let palette: Palette
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(
+            "Slot name",
+            text: Binding(
+                get: { palette.renameDraft },
+                set: { palette.setRenameDraft($0) }
+            )
+        )
+        .textFieldStyle(.plain)
+        .font(.system(size: 11, weight: .semibold))
+        .focused($isFocused)
+        .onAppear { isFocused = palette.isRenaming }
+        .onChange(of: palette.isRenaming) { _, renaming in isFocused = renaming }
+        .accessibilityLabel("Slot name")
     }
 }
