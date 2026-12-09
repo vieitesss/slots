@@ -46,6 +46,10 @@ enum SystemSettings {
         Task { await bringToFront(pane) }
     }
 
+    /// Whether System Settings is running, which is what keeps the grant bar up: the
+    /// user quitting it ends the flow.
+    static var isRunning: Bool { running() != nil }
+
     /// The frame of System Settings' window, in AppKit's screen space, which is where
     /// the grant bar draws itself.
     ///

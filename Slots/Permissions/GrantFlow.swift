@@ -58,6 +58,8 @@ final class GrantFlow {
     private static let patience: TimeInterval = 5
     /// How long "…is on" stays before the bar goes away.
     private static let grantedDelay: TimeInterval = 1.4
+    /// How many ticks System Settings may be gone before the bar goes with it.
+    private static let goneTicks = 2
 
     private(set) var state: State = .waiting
 
@@ -72,6 +74,10 @@ final class GrantFlow {
     private var clock: Timer?
     /// When the user dropped the icon, which is what the five seconds count from.
     private var droppedAt: Date?
+    /// Whether System Settings has been seen running since the bar appeared, and for
+    /// how many ticks it has been gone. The bar outlives a quit-and-reopen, not a quit.
+    private var sawSystemSettings = false
+    private var goneTicks = 0
 
     private init(permission: Permission, permissions: Permissions, onGranted: (@MainActor () -> Void)?) {
         self.permission = permission
@@ -135,6 +141,8 @@ final class GrantFlow {
         panel?.close()
         panel = nil
         droppedAt = nil
+        sawSystemSettings = false
+        goneTicks = 0
         state = .waiting
         if Self.current === self {
             Self.current = nil
@@ -249,6 +257,20 @@ final class GrantFlow {
                 granted()
                 return
             }
+            if SystemSettings.isRunning {
+                sawSystemSettings = true
+                goneTicks = 0
+            } else if sawSystemSettings {
+                // Two ticks, not one: without Accessibility the flow quits and reopens
+                // System Settings, and that ~400 ms gap must not close the bar.
+                goneTicks += 1
+                if goneTicks >= Self.goneTicks {
+                    close()
+                    return
+                }
+            }
+            // With no window to sit beside, the bar waits at the screen edge: a
+            // minimised System Settings is still the app the user is granting to.
             place()
             if state == .checking, let droppedAt, Date.now.timeIntervalSince(droppedAt) >= Self.patience {
                 state = .notShowingUp
