@@ -23,25 +23,30 @@ struct MarkupTextView: View {
     }
 
     private func field(_ rect: CGRect, style: Mark.Style) -> some View {
-        TextField("", text: Binding(get: { text(of: mark) }, set: { editor.setText($0) }))
-            .textFieldStyle(.plain)
-            .font(.system(size: editor.textEditFontSize))
-            .foregroundStyle(letter(style))
-            .padding(.leading, editor.textEditInset)
-            .frame(width: rect.width, height: rect.height, alignment: .leading)
-            .background(label(style))
-            .position(x: rect.midX, y: rect.midY)
-            .focused($isFocused)
-            // The field takes the keys as soon as it is there: a click with the Text tool is
-            // typing (spec 24, story 53).
-            .onAppear { isFocused = true }
-            // The Comment taking the keys, or the sheet leaving, ends the typing where it stands.
-            .onChange(of: isFocused) { _, focused in
-                if !focused {
-                    editor.finishText()
-                }
+        // The label is the mark's whole box and the letters sit in its top row, which is where
+        // `MarkupDrawing` draws them: the box carries the label's room on every side, and only
+        // the room on the left and below is slack, so the letters must not be centred in it.
+        ZStack(alignment: .topLeading) {
+            label(style)
+            TextField("", text: Binding(get: { text(of: mark) }, set: { editor.setText($0) }))
+                .textFieldStyle(.plain)
+                .font(.system(size: editor.textEditFontSize))
+                .foregroundStyle(letter(style))
+                .padding(.leading, editor.textEditInset)
+        }
+        .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+        .position(x: rect.midX, y: rect.midY)
+        .focused($isFocused)
+        // The field takes the keys as soon as it is there: a click with the Text tool is
+        // typing (spec 24, story 53).
+        .onAppear { isFocused = true }
+        // The Comment taking the keys, or the sheet leaving, ends the typing where it stands.
+        .onChange(of: isFocused) { _, focused in
+            if !focused {
+                editor.finishText()
             }
-            .accessibilityLabel("Text")
+        }
+        .accessibilityLabel("Text")
     }
 
     /// The letters a filled label draws over its ink: the renderer's contrast rule, which is not
