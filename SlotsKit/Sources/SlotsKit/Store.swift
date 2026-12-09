@@ -200,13 +200,13 @@ public final class Store {
     public func updateShot(_ shot: Shot) {
         guard shots[shot.id] != nil else { return }
         shots[shot.id] = shot
-        // Ordered after the write an earlier edit scheduled, so a flush that follows writes this one.
-        let previous = writes[shot.id]
-        writes[shot.id] = Task { [weak self] in
-            await previous?.value
-            await self?.scheduleShotWrite(shot)
+        // The hand-over only tells the writer which Shot changed: the bytes are made when the
+        // write happens, so a write can never carry a snapshot a later edit has overtaken.
+        let id = shot.id
+        writes[id] = Task { [weak self] in
+            await self?.scheduleShotWrite(id)
         }
-        reflatten(shot.id)
+        reflatten(id)
     }
 
     /// Deletes every image in the Shot's folder its `shot.json` no longer references: the end of an
@@ -216,9 +216,19 @@ public final class Store {
         try storage.cleanImages(in: storage.shotDirectory(id), keeping: shot.original)
     }
 
-    private func scheduleShotWrite(_ shot: Shot) async {
+    private func scheduleShotWrite(_ id: Shot.ID) async {
         let storage = storage
-        await writer.schedule(storage.shotURL(shot.id), data: { try? storage.shotJSON(shot) })
+        let data: @Sendable () async -> Data? = { [weak self] in
+            try? await self?.shotJSONForWrite(id)
+        }
+        await writer.schedule(storage.shotURL(id), data: data)
+    }
+
+    /// The Shot's `shot.json` as it stands at write time. A Shot the Store no longer holds has
+    /// nothing to write, so Discard, Delete and Clear Slot never bring its folder back.
+    private func shotJSONForWrite(_ id: Shot.ID) -> Data? {
+        guard let shot = shots[id] else { return nil }
+        return try? storage.shotJSON(shot)
     }
 
     // MARK: - Slots
