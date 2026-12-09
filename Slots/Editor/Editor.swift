@@ -796,7 +796,8 @@ final class Editor {
     func undo() {
         guard !isLeaving, !isEnded else { return }
         // A Comment typed in the last moment is a change like any other, and it goes onto the
-        // stack before the one being undone.
+        // stack before the one being undone: `⌘Z` in the Comment undoes the run just typed, and
+        // the field shows what `refresh` reads back.
         writeComment()
         guard session.undoManager.canUndo else { return }
         session.undoManager.undo()
@@ -1081,12 +1082,13 @@ final class Editor {
             pick(slot)
             return true
         }
-        // `⌘Z` and `⇧⌘Z` are the session's stack. In the Comment they are the text view's own
-        // typing undo, so the field keeps them (spec 24, story 76).
+        // `⌘Z` and `⇧⌘Z` are the session's one stack, in the Comment too: its typing reaches that
+        // stack as its own steps, so one stack undoes the typing, the Markup and the crop alike
+        // (spec 24, Undo).
         if event.keyCode == UInt16(kVK_ANSI_Z), flags == .command || flags == [.command, .shift] {
-            // While a mark is typed in, `⌘Z` is the field's own typing undo, the way it is in the
-            // Comment (spec 24, Undo).
-            guard !isCommentFocused, textEdit == nil else { return false }
+            // A mark being typed in is not on the stack until the typing ends, so the field keeps
+            // `⌘Z` for the letters typed into it (spec 24, stories 53, 59).
+            guard textEdit == nil else { return false }
             if flags == .command {
                 undo()
             } else {
