@@ -90,7 +90,12 @@ enum EditorLayout {
     /// `screen`.
     static func frames(shotPoints: CGSize, comment: String, on screen: EditorScreen) -> EditorFrames {
         let shot = shotSize(for: shotPoints, on: screen)
-        let width = max(minimumWidth, shot.width + padding * 2)
+        // The sheet is centred with the tool column beside it, so on a narrow screen it gives up
+        // its minimum width rather than pushing the column off the edge.
+        let width = min(
+            max(minimumWidth, shot.width + padding * 2),
+            maximumSheetWidth(on: screen)
+        )
         let commentHeight = self.commentHeight(text: comment, width: width - padding * 2)
         let height = padding + shot.height + spacing + commentHeight + spacing + controlRowHeight + padding
 
@@ -138,20 +143,41 @@ enum EditorLayout {
         CGPoint(x: screen.visible.minX - screen.frame.minX, y: screen.topInset)
     }
 
-    /// The Shot's size in the editor, in points: large Shots shrink to fit the visible area
-    /// minus 98 pt on each side and 202 pt below, and small ones grow up to 3× until they are
-    /// 380 pt wide or 240 pt tall, whichever comes first.
-    static func shotSize(for points: CGSize, on screen: EditorScreen) -> CGSize {
-        guard points.width > 0, points.height > 0 else { return .zero }
-        let room = CGSize(
+    /// The visible area the editor fits inside: 98 pt on each side, and 202 pt below.
+    private static func room(on screen: EditorScreen) -> CGSize {
+        CGSize(
             width: max(1, screen.visible.width - sideInset * 2),
             height: max(1, screen.visible.height - bottomInset)
         )
+    }
+
+    /// The widest the sheet can be with the tool column still on the screen: the sheet is
+    /// centred, and the column sits one gap and its own width to its left.
+    private static func maximumSheetWidth(on screen: EditorScreen) -> CGFloat {
+        max(1, screen.visible.width - (toolColumnGap + toolColumnWidth) * 2)
+    }
+
+    /// The Shot's size in the editor, in points: large Shots shrink to fit the visible area
+    /// minus 98 pt on each side and 202 pt below, and small ones grow up to 3× until they are
+    /// 380 pt wide or 240 pt tall, whichever comes first, and never past that same room.
+    static func shotSize(for points: CGSize, on screen: EditorScreen) -> CGSize {
+        guard points.width > 0, points.height > 0 else { return .zero }
+        let room = Self.room(on: screen)
         let isSmall = points.width <= growthLimit.width && points.height <= growthLimit.height
         let factor = isSmall
-            ? min(growth, growthLimit.width / points.width, growthLimit.height / points.height)
+            ? min(
+                growth,
+                growthLimit.width / points.width,
+                growthLimit.height / points.height,
+                room.width / points.width,
+                room.height / points.height
+            )
             : min(1, room.width / points.width, room.height / points.height)
-        return CGSize(width: (points.width * factor).rounded(), height: (points.height * factor).rounded())
+        // A Shot that is not empty keeps 1 pt in each direction, so a thin strip stays drawn.
+        return CGSize(
+            width: max(1, (points.width * factor).rounded()),
+            height: max(1, (points.height * factor).rounded())
+        )
     }
 
     // MARK: - The Comment
@@ -165,7 +191,16 @@ enum EditorLayout {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: commentFont]
         ).height
-        return max(1, Int((height / commentLineHeight).rounded()))
+        // A Comment ending in a line break keeps the line it opened for the caret, which the
+        // measurement alone does not always count: "a\nb\n" is three lines, not two.
+        return max(1, max(lineBreaks(in: text) + 1, Int((height / commentLineHeight).rounded())))
+    }
+
+    /// How many line breaks `text` holds, so a trailing one counts as the line it opens.
+    private static func lineBreaks(in text: String) -> Int {
+        text.reduce(into: 0) { count, character in
+            if character.isNewline { count += 1 }
+        }
     }
 
     /// The Comment's height: two lines at its shortest, six at its tallest, then it scrolls.
