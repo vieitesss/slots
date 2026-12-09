@@ -94,7 +94,10 @@ enum SystemSettings {
             // No Accessibility, so the window cannot be moved into view: quit it and
             // reopen the pane, which puts it in front at its last saved frame.
             running()?.terminate()
-            try? await Task.sleep(for: settleDelay)
+            // The reopen waits for the old process to be gone. `open` for an app that is
+            // still quitting is refused, and a refused reopen leaves the user with no
+            // System Settings at all — the window they were sent to never appears.
+            await waitUntilQuit()
             guard !Task.isCancelled else { return }
             NSWorkspace.shared.open(pane.url)
             return
@@ -135,6 +138,21 @@ enum SystemSettings {
 
     private static func running() -> NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    }
+
+    /// How often the reopen looks for the old process.
+    private static let exitPoll: Duration = .milliseconds(25)
+
+    /// Waits until System Settings has exited.
+    ///
+    /// A quit it defers is not a problem: while the process is up its window is on
+    /// screen, which is what the user came for, and reopening underneath a quit that has
+    /// been agreed to but not finished would leave nothing behind.
+    private static func waitUntilQuit() async {
+        while running() != nil {
+            try? await Task.sleep(for: exitPoll)
+            guard !Task.isCancelled else { return }
+        }
     }
 
     /// The window System Settings shows the pane in: its main window, and the first one
