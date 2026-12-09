@@ -125,9 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             isShowingTray = false
-            // The same read that drew the glyph draws the Current Slot, so a grant that
-            // came during the 600 ms is tracked again.
-            trackCurrentSlot()
+            // A plain redraw: the tracking already live from `trackCurrentSlot` read both
+            // values, so a grant that moved during the 600 ms is drawn and stays observed.
+            if let slot = store?.library.currentSlot {
+                showCurrentSlot(slot, needsAttention: !Permissions.shared.screenRecording)
+            }
         }
     }
 
