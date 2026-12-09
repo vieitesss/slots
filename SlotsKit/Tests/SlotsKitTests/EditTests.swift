@@ -129,6 +129,27 @@ struct EditTests {
         }
     }
 
+    @Test func anEditSurvivesADeleteUndoneAfterAFlush() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try savedShot(in: root)
+        let store = try Store(root: root, debounce: .milliseconds(20))
+
+        // An edit, then a Delete whose toast is up, and a write that lands in between: the Shot
+        // sits in the undo record, so that write has nothing to write.
+        try edit(id, comment: "edited-before-delete", in: store)
+        try store.deleteShot(id)
+        try await store.flush()
+
+        // Undo brings the Shot back, so its edit has to reach the disk again.
+        try store.undoDelete(id)
+        try await store.flushForQuit()
+
+        #expect(try shotOnDisk(root, id)["comment"] as? String == "edited-before-delete")
+        #expect(try Store(root: root).shots[id]?.comment == "edited-before-delete")
+    }
+
     // MARK: - The editor session
 
     @Test func undoAndRedoCoverMarkupCropAndComment() async throws {
