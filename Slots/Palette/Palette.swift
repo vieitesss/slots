@@ -337,7 +337,8 @@ final class Palette {
         case kVK_Delete, kVK_ForwardDelete:
             return command ? nil : .delete
         case kVK_ANSI_Z:
-            return command ? .undo : nil
+            // Only plain `⌘Z` undoes: `⌘⇧Z` is no key of the palette's (spec 24, story 98).
+            return command && !flags.contains(.shift) ? .undo : nil
         case kVK_ANSI_R:
             return command ? .rename : nil
         case kVK_ANSI_C:
@@ -403,6 +404,10 @@ final class Palette {
     /// with it, because it is the Shot that is chosen and not its position (spec 24, story 96).
     private func reorderSelected(by step: Int) {
         guard let id = selectedShot else { return }
+        // Chosen before the move: right after opening or a Slot switch the Shot is only the
+        // first-one fallback, and left unpinned the selection would stay behind on the Shot
+        // that takes its place.
+        selected = id
         Task { await store.reorderShot(id, by: step) }
     }
 
