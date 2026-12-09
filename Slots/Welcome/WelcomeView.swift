@@ -43,7 +43,14 @@ struct WelcomeView: View {
         }
         .padding(18)
         .frame(width: Self.size.width, height: Self.size.height)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        // The glass is the window: it runs up under the title bar's strip, so the whole card
+        // takes a click and no clear band is left above it. The content stays 400 × 300 in
+        // the area below the strip.
+        .background {
+            Color.clear
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .ignoresSafeArea()
+        }
         .background(WindowReader { WelcomeWindow.adopt($0) })
         .task { await permissions.refresh() }
         .onChange(of: step) { _, newStep in
