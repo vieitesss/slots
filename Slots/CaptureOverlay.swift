@@ -26,6 +26,7 @@ struct CaptureOverlay: View {
         ZStack(alignment: .topLeading) {
             if let selection = session.selection {
                 outside(selection)
+                border(selection)
             }
             if let window = session.highlightedWindow {
                 Rectangle()
@@ -43,13 +44,28 @@ struct CaptureOverlay: View {
         .allowsHitTesting(false)
     }
 
-    /// Everything but the selection, so the region reads as the part that stays.
+    /// Everything but the selection, dimmed hard enough that the region reads as the part that
+    /// stays on dark content too.
     private func outside(_ selection: NSRect) -> some View {
         Path { path in
             path.addRect(CGRect(origin: .zero, size: screen.frame.size))
             path.addRect(local(selection))
         }
-        .fill(Color.black.opacity(0.2), style: FillStyle(eoFill: true))
+        .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+    }
+
+    /// The selection's edge: white dashes over a black line, so it reads on dark and on light
+    /// content alike. One device pixel wide, in the guides' dash pattern.
+    private func border(_ selection: NSRect) -> some View {
+        let width = 1 / screen.backingScaleFactor
+        return ZStack {
+            Rectangle()
+                .path(in: local(selection))
+                .stroke(Color.black, lineWidth: width)
+            Rectangle()
+                .path(in: local(selection))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: width, dash: [6, 4]))
+        }
     }
 
     private func guides(from point: CGPoint) -> some View {
