@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// The panels host SwiftUI content: capture covers every screen and takes the mouse
 /// and keys there, while the Preview draws on the one screen its Shot came from and
-/// takes the mouse only while the pointer is over its card. The editor and the palette
-/// join them here later. The stage is never ordered out. An idle stage draws nothing,
+/// takes the mouse only while the pointer is over its card. The editor draws on one
+/// screen too: it takes the keys, and the mouse only over its sheet. The palette joins
+/// them here later. The stage is never ordered out. An idle stage draws nothing,
 /// ignores the mouse, and is fully transparent, so neither a click nor a screenshot
 /// reaches it.
 @MainActor
@@ -89,7 +90,19 @@ final class Stage {
     /// mouse only where `takeMouse(_:on:)` says the pointer is over it, and it never
     /// takes keys. Every other screen draws nothing.
     func present(on screen: NSScreen, content: @escaping (NSScreen) -> AnyView) {
-        self.keyHandler = nil
+        present(on: screen, keyHandler: nil, content: content)
+    }
+
+    /// Draws `content` on one display as a surface that needs the keys: the editor. It takes
+    /// the mouse only where `takeMouse(_:on:)` says the pointer is over its sheet, so every
+    /// other click reaches the app underneath, while a click on the sheet makes the panel key
+    /// again without activating Slots (ADR 0006). Keys are offered to `keyHandler` first.
+    func present(
+        on screen: NSScreen,
+        keyHandler: ((NSEvent) -> Bool)?,
+        content: @escaping (NSScreen) -> AnyView
+    ) {
+        self.keyHandler = keyHandler
         self.content = content
         scope = .screen(screen.displayID)
         takesMouse = false

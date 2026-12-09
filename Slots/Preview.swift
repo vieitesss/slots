@@ -70,9 +70,9 @@ final class Preview {
     /// glyph while it lands.
     var onFiling: (() -> Void)?
 
-    /// Runs when the Shot's image is clicked: the editor lands here with app-editor.
-    /// Until then a click only stops the countdown.
-    var onOpenEditor: ((Shot.ID) -> Void)?
+    /// Runs when the Shot's image is clicked: the editor takes the Shot over from here,
+    /// starting from where the card and its Shot are.
+    var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
 
     /// The Slot a file-now goes to, and the one the card's Slot strip marks.
     var currentSlot: Int { store.library.currentSlot }
@@ -108,6 +108,32 @@ final class Preview {
             y: visible.maxY - margin - size.height,
             width: size.width,
             height: size.height
+        )
+    }
+
+    /// The Shot's frame inside the card, in AppKit's screen space: the card's padding in from
+    /// its top-left corner, at the size the card draws the image.
+    private static func shotFrame(on screen: NSScreen) -> NSRect {
+        let card = frame(on: screen)
+        // The card's padding, read off the two sizes it draws with: the Shot is inset by the
+        // same amount on each side of the card.
+        let padding = (size.width - PreviewCard.imageSize.width) / 2
+        return NSRect(
+            x: card.minX + padding,
+            y: card.minY + padding,
+            width: PreviewCard.imageSize.width,
+            height: PreviewCard.imageSize.height
+        )
+    }
+
+    /// A rect in AppKit's screen space, in the stage's coordinates: the top-left corner of
+    /// the screen is (0, 0) and y grows down.
+    private static func stageFrame(_ rect: NSRect, on screen: NSScreen) -> CGRect {
+        CGRect(
+            x: rect.minX - screen.frame.minX,
+            y: screen.frame.maxY - rect.maxY,
+            width: rect.width,
+            height: rect.height
         )
     }
 
@@ -432,12 +458,18 @@ final class Preview {
         flyAway()
     }
 
-    /// A click on the image: the countdown stops for good and the editor opens. The
-    /// Shot stays pending until the editor files it.
+    /// A click on the image: the countdown stops for good and the editor takes the Shot over,
+    /// flying the card and its Shot from where they rest into the sheet. The Shot stays pending
+    /// until the editor files it.
     func openEditor() {
-        guard let shot, !isLeaving else { return }
-        dismiss()
-        onOpenEditor?(shot)
+        guard let shot, !isLeaving, let origin else { return }
+        let handover = EditorHandover(
+            screen: origin.screen,
+            card: Self.stageFrame(Self.frame(on: origin.screen), on: origin.screen),
+            shot: Self.stageFrame(Self.shotFrame(on: origin.screen), on: origin.screen)
+        )
+        handOver()
+        onOpenEditor?(shot, handover)
     }
 
     /// The card dragged into another app: the file `copyFiles` wrote for the Shot.
@@ -475,6 +507,20 @@ final class Preview {
     /// was running. What the Store holds is the caller's business: filing, copying,
     /// discarding, or leaving it pending.
     private func dismiss() {
+        reset()
+        stage.clear()
+    }
+
+    /// Hands the Shot to the editor: the card stops everything it was doing, and the stage
+    /// keeps drawing the card until the editor's content replaces it in the same turn, so
+    /// the flight into the sheet starts on the card itself.
+    private func handOver() {
+        reset()
+    }
+
+    /// Puts the card back to nothing shown, with no flight on its way and no keys or mouse
+    /// held.
+    private func reset() {
         // A flight still on its way must not land on the card that follows it.
         flight += 1
         stopClock()
@@ -488,7 +534,6 @@ final class Preview {
         glassOpacity = 1
         shotOpacity = 1
         panesOpacity = 1
-        stage.clear()
     }
 
     /// Reported the way CaptureSession reports: the Preview must never take focus, so

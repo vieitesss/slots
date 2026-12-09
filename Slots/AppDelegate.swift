@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: Store?
     private var captureSession: CaptureSession?
     private var preview: Preview?
+    private var editor: Editor?
     private var statusItem: NSStatusItem?
     /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
     private var isShowingTray = false
@@ -30,6 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A filed Shot flies into the Menu bar icon, which is the status item.
         preview.iconFrame = { [weak self] in self?.iconFrame }
         preview.onFiling = { [weak self] in self?.showTrayGlyph() }
+        // A click on the Preview's image hands the Shot to the editor, starting from where
+        // the card and its Shot are.
+        preview.onOpenEditor = { [weak self] shot, handover in
+            self?.openEditor(shot, from: handover)
+        }
         // A capture ends at the Preview, which files or discards what it shows.
         captureSession?.onCaptured = { [weak preview] shot, origin in
             preview?.show(shot, from: origin)
@@ -162,6 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func startCapture(_ sender: Any?) {
+        // A Hotkey or the Capture item pressed while the editor is open acts as Done first,
+        // so switching tasks never loses an edit (spec 24, story 45).
+        finishEditor()
         // A capture replaces the Preview: the Shot it shows is filed at once, with no
         // flight, so the capture starts over an empty stage and never loses a Shot.
         preview?.fileAtOnce()
@@ -174,8 +183,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startCapture(nil)
     }
 
-    /// Filled by app-palette, which owns the palette.
-    func hotkeyOpenPalette() {}
+    func hotkeyOpenPalette() {
+        // The palette arrives with app-palette. A press while the editor is open acts as Done
+        // first, as the Capture Hotkey does (spec 24, story 45).
+        finishEditor()
+    }
+
+    /// Opens the editor for one Shot. The editor owns itself until it ends.
+    private func openEditor(_ shot: Shot.ID, from handover: EditorHandover) {
+        guard let store else { return }
+        let editor = Editor(store: store, stage: stage, shot: shot, handover: handover)
+        editor.iconFrame = { [weak self] in self?.iconFrame }
+        editor.onFiling = { [weak self] in self?.showTrayGlyph() }
+        editor.onEnd = { [weak self] in self?.editor = nil }
+        self.editor = editor
+        editor.open()
+    }
+
+    /// Done without a flight, for a Hotkey that needs the stage: the editor's Shot is filed now,
+    /// so what follows starts over an empty stage.
+    private func finishEditor() {
+        editor?.finishAtOnce()
+    }
 
     @objc private func openSettings(_ sender: Any?) {
         SettingsWindow.open?()
