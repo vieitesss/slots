@@ -219,7 +219,7 @@ public final class Store {
     private func scheduleShotWrite(_ id: Shot.ID) async {
         let storage = storage
         let data: @Sendable () async -> Data? = { [weak self] in
-            try? await self?.shotJSONForWrite(id)
+            await self?.shotJSONForWrite(id)
         }
         await writer.schedule(storage.shotURL(id), data: data)
     }

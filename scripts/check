@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# The gate: builds the signed app and runs SlotsKit's tests.
+# Fails on any build error, any compiler or linker warning, or any test failure.
+# Each worktree builds into its own DerivedData, so parallel worktrees never share one.
+set -uo pipefail
+
+# From the script's own path, not git: a hook runs with GIT_DIR set, and git would then take the
+# current folder for the work tree.
+root=$(cd "$(dirname "$0")/.." && pwd)
+dd="/tmp/slots-dd-$(basename "$root")"
+log="$dd.build.log"
+
+echo "build: $root -> $dd"
+xcodebuild -project "$root/Slots.xcodeproj" -scheme Slots -configuration Debug \
+  -derivedDataPath "$dd" build > "$log" 2>&1
+build=$?
+
+# appintentsmetadataprocessor warns on every build of an app without AppIntents: noise.
+problems=$(grep -E 'warning:|error:' "$log" | grep -v appintentsmetadataprocessor | sort -u)
+if [ "$build" -ne 0 ] || [ -n "$problems" ]; then
+  echo "$problems"
+  grep -E '\*\* BUILD' "$log"
+  echo "check: build failed or warned (full log: $log)"
+  exit 1
+fi
+echo "build: clean"
+
+# swift test under the Command Line Tools sometimes fails before running a test; one rerun clears it.
+cd "$root/SlotsKit"
+if ! swift test > "$dd.test.log" 2>&1; then
+  echo "test: failed once, rerunning"
+  if ! swift test > "$dd.test.log" 2>&1; then
+    grep -E 'error:|failed|✘' "$dd.test.log" | head -40
+    echo "check: tests failed (full log: $dd.test.log)"
+    exit 1
+  fi
+fi
+grep -E 'Executed [0-9]+ tests|Test run with' "$dd.test.log" | sort -u | tail -2
+echo "check: green"

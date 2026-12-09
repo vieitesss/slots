@@ -70,9 +70,10 @@ final class Preview {
     /// glyph while it lands.
     var onFiling: (() -> Void)?
 
-    /// Runs when the Shot's image is clicked: the editor takes the Shot over from here,
-    /// starting from where the card and its Shot are.
-    var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
+    /// Runs when the Shot's image or the Comment button is clicked: the editor takes the Shot
+    /// over from here, starting from where the card and its Shot are. The flag says whether
+    /// the editor opens with its Comment taking the keys.
+    var onOpenEditor: ((Shot.ID, EditorHandover, Bool) -> Void)?
 
     /// The Slot a file-now goes to, and the one the card's Slot strip marks.
     var currentSlot: Int { store.library.currentSlot }
@@ -462,10 +463,11 @@ final class Preview {
         flyAway()
     }
 
-    /// A click on the image: the countdown stops for good and the editor takes the Shot over,
-    /// flying the card and its Shot from where they rest into the sheet. The Shot stays pending
+    /// A click on the image, or on the card's Comment button: the countdown stops for good and
+    /// the editor takes the Shot over, flying the card and its Shot from where they rest into the
+    /// sheet. The Comment button opens it with the Comment taking the keys. The Shot stays pending
     /// until the editor files it.
-    func openEditor() {
+    func openEditor(focusingComment: Bool = false) {
         guard let shot, !isLeaving, let origin else { return }
         let handover = EditorHandover(
             screen: origin.screen,
@@ -473,7 +475,7 @@ final class Preview {
             shot: Self.stageFrame(Self.shotFrame(on: origin.screen), on: origin.screen)
         )
         handOver()
-        onOpenEditor?(shot, handover)
+        onOpenEditor?(shot, handover, focusingComment)
     }
 
     /// The card dragged into another app: the file `copyFiles` wrote for the Shot.

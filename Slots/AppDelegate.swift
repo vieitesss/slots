@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store: Store
         do {
-            store = try Store()
+            store = try Store(root: Self.launchRoot)
         } catch {
             presentLibraryFailure(error)
             return
@@ -39,10 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WelcomeWindow.stage = stage
         WelcomeWindow.onFiling = { [weak self] in self?.showTrayGlyph() }
         preview.onFiling = { [weak self] in self?.showTrayGlyph() }
-        // A click on the Preview's image hands the Shot to the editor, starting from where
-        // the card and its Shot are.
-        preview.onOpenEditor = { [weak self] shot, handover in
-            self?.openEditor(shot, from: handover)
+        // A click on the Preview's image or its Comment button hands the Shot to the editor,
+        // starting from where the card and its Shot are.
+        preview.onOpenEditor = { [weak self] shot, handover, focusingComment in
+            self?.openEditor(shot, from: handover, focusingComment: focusingComment)
         }
         // A capture ends at the Preview, which files or discards what it shows.
         captureSession?.onCaptured = { [weak preview] shot, origin in
@@ -292,10 +292,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
     }
 
-    /// Opens the editor for one Shot. The editor owns itself until it ends.
-    private func openEditor(_ shot: Shot.ID, from handover: EditorHandover) {
+    /// Opens the editor for one Shot, with its Comment taking the keys when `focusingComment`.
+    /// The editor owns itself until it ends.
+    private func openEditor(
+        _ shot: Shot.ID,
+        from handover: EditorHandover,
+        focusingComment: Bool = false
+    ) {
         guard let store else { return }
         let editor = Editor(store: store, stage: stage, shot: shot, handover: handover)
+        editor.isCommentFocused = focusingComment
         editor.iconFrame = { [weak self] in self?.iconFrame }
         editor.onFiling = { [weak self] in self?.showTrayGlyph() }
         editor.onEnd = { [weak self] in self?.editor = nil }
@@ -334,6 +340,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit(_ sender: Any?) {
         NSApp.terminate(nil)
+    }
+
+    /// The library folder a launch names with `-SlotsRoot <path>`, so a test run keeps its
+    /// Shots and Copies out of the user's own library. Read from the launch arguments only,
+    /// never from saved defaults; without the argument, the default Application Support one.
+    private static var launchRoot: URL? {
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        guard let path = arguments["SlotsRoot"] as? String else { return nil }
+        return URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// A refused `library.json` stops launch instead of being overwritten.

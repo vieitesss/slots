@@ -6,39 +6,39 @@ import CoreGraphics
 /// Nothing here holds AppKit or SwiftUI state: the editor measures the pointer in the canvas's
 /// points and hands the image points here, and the same rules hold at any size the sheet draws
 /// the Shot.
-enum CropBox {
+public enum CropBox {
     /// The smallest box a drag leaves, in image points: small enough to crop in tight, big enough
     /// that Apply cannot make a crop of nothing.
-    static let minimumSize: CGFloat = 16
+    public static let minimumSize: CGFloat = 16
 
     /// How near a corner a press takes the corner, and how near an edge it takes the edge, in
     /// points of the sheet. A corner's grab area is the larger one, and it is a square, so the
     /// corner wins over the two edges that meet there (spec 24, story 67).
-    static let cornerGrab: CGFloat = 14
-    static let edgeGrab: CGFloat = 7
+    public static let cornerGrab: CGFloat = 14
+    public static let edgeGrab: CGFloat = 7
 
     /// How far a press on the image outside the box has to travel before it draws a new box, in
     /// image points: a click on the image is not a drag, and it leaves the box where it was.
-    static let minimumDrag: CGFloat = 3
+    public static let minimumDrag: CGFloat = 3
 
     /// A corner or an edge of the box, which is what a resize drag holds.
-    enum Grip: Equatable {
+    public enum Grip: Equatable, Sendable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
 
         /// Whether the grip moves the box's left edge, which is the side a resize keeps still on
         /// the other side of.
-        var isLeft: Bool {
+        public var isLeft: Bool {
             self == .topLeft || self == .left || self == .bottomLeft
         }
 
         /// Whether the grip moves the box's top edge.
-        var isTop: Bool {
+        public var isTop: Bool {
             self == .topLeft || self == .top || self == .topRight
         }
     }
 
     /// What a press takes hold of.
-    enum Target: Equatable {
+    public enum Target: Equatable, Sendable {
         /// A corner or an edge: the drag resizes that side.
         case grip(Grip)
         /// Inside the box: the drag moves it.
@@ -59,7 +59,7 @@ enum CropBox {
     ///
     /// The corners come first, then the whole of each edge, then the box's inside, and a press on
     /// the rest of the image starts a new box (spec 24, story 67).
-    static func target(
+    public static func target(
         at point: CGPoint,
         of box: CGRect,
         in image: CGRect,
@@ -115,7 +115,7 @@ enum CropBox {
 
     /// The box after moving `grip` to `point`: that side follows the pointer and the other sides
     /// stay where they are. The box keeps `minimumSize` and never leaves the image.
-    static func resized(_ box: CGRect, grip: Grip, to point: CGPoint, in image: CGRect) -> CGRect {
+    public static func resized(_ box: CGRect, grip: Grip, to point: CGPoint, in image: CGRect) -> CGRect {
         let point = clamped(point, in: image)
         let minimum = minimumSize(in: image)
         var minX = box.minX
@@ -167,14 +167,14 @@ enum CropBox {
 
     /// The box moved by `delta`, clamped to the image: a box pushed at the edge stops there
     /// instead of leaving the capture (spec 24, story 67).
-    static func moved(_ box: CGRect, by delta: CGVector, in image: CGRect) -> CGRect {
+    public static func moved(_ box: CGRect, by delta: CGVector, in image: CGRect) -> CGRect {
         constrained(box.offsetBy(dx: delta.dx, dy: delta.dy), in: image)
     }
 
     /// The box a drag from `anchor` to `point` draws, in either direction, no smaller than
     /// `minimumSize` and never past the image's edge. A press that has not moved yet draws no box
     /// at all, so a click on the image never collapses the one that is there (spec 24, story 67).
-    static func drawn(from anchor: CGPoint, to point: CGPoint, in image: CGRect) -> CGRect? {
+    public static func drawn(from anchor: CGPoint, to point: CGPoint, in image: CGRect) -> CGRect? {
         guard hypot(point.x - anchor.x, point.y - anchor.y) >= minimumDrag else { return nil }
         let anchor = clamped(anchor, in: image)
         let point = clamped(point, in: image)
@@ -208,7 +208,7 @@ enum CropBox {
 
     /// What the box saves: the box itself, or no crop at all when the box is the whole image, which
     /// is what Reset leaves behind (spec 24, story 68).
-    static func crop(for box: CGRect, in image: CGRect) -> CGRect? {
+    public static func crop(for box: CGRect, in image: CGRect) -> CGRect? {
         let box = box.intersection(image)
         guard !box.isNull, box.width > 0, box.height > 0, box != image else { return nil }
         return box

@@ -3,7 +3,7 @@ import SlotsKit
 import SwiftUI
 
 /// The Preview's card: the captured Shot, the countdown to filing, and the actions that
-/// file, copy, or discard it.
+/// file, comment on, copy, or discard it.
 ///
 /// It draws on the stage of the screen the Shot came from, as three surfaces: the glass,
 /// the Shot, and the panes. Each one has its own resting place, and the flights move them
@@ -142,6 +142,10 @@ struct PreviewCard: View {
                 slotButton(slot)
             }
             Spacer(minLength: 8)
+            Button { preview.openEditor(focusingComment: true) } label: {
+                Label("Comment", systemImage: "text.bubble")
+            }
+            .help("Comment on this Shot")
             Button { preview.copyAndFile() } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }
