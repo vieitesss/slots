@@ -1,4 +1,5 @@
 import AppKit
+import SlotsKit
 import SwiftUI
 
 /// One screen's capture overlay: the guides that run from the pointer, the `+` that
@@ -86,13 +87,17 @@ struct CaptureOverlay: View {
         }
     }
 
-    /// The pointer, snapped to a device pixel of this screen, in this view's
-    /// coordinates. Nil while the pointer is on another display.
+    /// The pointer, snapped to the centre of a device pixel of this screen, in this view's
+    /// coordinates, which measure y down from the screen's top, as the pixel grid does: the same
+    /// rule serves both axes. Nil while the pointer is on another display.
     private var pointerOnScreen: CGPoint? {
         guard let pointer = session.pointer, screen.frame.contains(pointer) else { return nil }
         let scale = screen.backingScaleFactor
         let local = local(pointer)
-        return CGPoint(x: (local.x * scale).rounded() / scale, y: (local.y * scale).rounded() / scale)
+        return CGPoint(
+            x: PixelGrid.centre(of: local.x, scale: scale),
+            y: PixelGrid.centre(of: local.y, scale: scale)
+        )
     }
 
     /// AppKit's global screen space, which measures y up from the bottom of the

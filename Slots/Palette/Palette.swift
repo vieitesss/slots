@@ -267,6 +267,15 @@ final class Palette {
     func close() {
         guard isOpen else { return }
         reset()
+        // The Comment reset landed goes to disk now: a close is the last moment Slots is sure to
+        // run, and the Store's own write is only debounced (spec 24, story 150).
+        Task {
+            do {
+                try await store.flush()
+            } catch {
+                report(error, doing: "write the Shot on close")
+            }
+        }
         stage.clear(owner)
     }
 

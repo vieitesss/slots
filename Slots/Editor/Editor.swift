@@ -1121,6 +1121,20 @@ final class Editor {
         end()
     }
 
+    /// Quit with the sheet still open: the Comment being typed lands, and the session ends as
+    /// itself, so a Re-capture's old image goes now instead of waiting for the next launch's
+    /// cleanup (spec 24, story 150). Awaited, so the write on quit sees the Comment.
+    func finishForQuit() async {
+        guard !isEnded else { return }
+        writeComment()
+        do {
+            try await session.end(.quit)
+        } catch {
+            report(error, doing: "end the Shot's edit")
+        }
+        end()
+    }
+
     /// Done's Store change, at the action: the Shot leaves the Preview's hands now, so a crash
     /// or a Hotkey right after it costs nothing.
     private func file() {

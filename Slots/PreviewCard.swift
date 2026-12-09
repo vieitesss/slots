@@ -69,6 +69,9 @@ struct PreviewCard: View {
                 .contentShape(Rectangle())
         }
         .opacity(preview.glassOpacity)
+        // A click anywhere on the card that is not one of its buttons opens the editor, as a
+        // click on the Shot does (spec 24, story 19).
+        .onTapGesture { preview.openEditor() }
         // Hovering pauses the countdown. Entering is noticed by the Preview's poll, which
         // is what lets this view have the mouse at all; leaving is taken here, at once.
         .onHover { isHovering in
@@ -127,6 +130,9 @@ struct PreviewCard: View {
             }
         }
         .frame(height: Self.countdownHeight)
+        // The bar is drawn, not touched: a click on it is a click on the card, and opens the
+        // editor like every other part of it (spec 24, story 19).
+        .allowsHitTesting(false)
         .accessibilityLabel("Time left before the Shot is filed")
     }
 
