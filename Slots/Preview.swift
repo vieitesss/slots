@@ -140,6 +140,13 @@ final class Preview {
     }
 
     private func tick() {
+        guard cardDisplayExists else {
+            // The display the card was drawn on is gone, so the card, its mouse, and
+            // its keys went with it. The Shot goes into the Current Slot rather than
+            // being lost: only an explicit discard loses a Shot.
+            fileNow()
+            return
+        }
         pollPointer()
         let now = Date.now
         let elapsed = now.timeIntervalSince(lastTick)
@@ -150,6 +157,16 @@ final class Preview {
         if remaining <= 0 {
             fileNow()
         }
+    }
+
+    /// Whether the display the card draws on is still connected.
+    ///
+    /// A display that goes away takes the card's panel with it, so the frame the
+    /// pointer is read against is stale: hovering it would hold the countdown and the
+    /// hover keys with no card anywhere.
+    private var cardDisplayExists: Bool {
+        guard let screen = origin?.screen else { return true }
+        return NSScreen.screens.contains { $0.displayID == screen.displayID }
     }
 
     /// Hovering the card pauses the countdown, and it is also what lets the card take
