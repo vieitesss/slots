@@ -18,10 +18,10 @@ final class Permissions {
     private(set) var screenRecording = false
     private(set) var accessibility = false
 
-    /// Whether a Screen Recording reading is in flight. `SCShareableContent` is a
-    /// round trip to the window server, so overlapping readings are dropped rather
-    /// than queued: the one that is running reports what is true.
-    private var isReadingScreenRecording = false
+    /// The Screen Recording read in flight, if any. `SCShareableContent` is a round
+    /// trip to the window server, so a second caller waits for the reading already
+    /// running instead of reading a moment-old value or starting a third one.
+    private var screenRecordingRead: Task<Void, Never>?
 
     init() {
         accessibility = AXIsProcessTrusted()
@@ -33,9 +33,15 @@ final class Permissions {
     /// layer whether this process is trusted.
     func refresh() async {
         accessibility = AXIsProcessTrusted()
-        guard !isReadingScreenRecording else { return }
-        isReadingScreenRecording = true
-        screenRecording = await ScreenCapture.hasAccess()
-        isReadingScreenRecording = false
+        if let inFlight = screenRecordingRead {
+            await inFlight.value
+            return
+        }
+        let read = Task { @MainActor in
+            screenRecording = await ScreenCapture.hasAccess()
+        }
+        screenRecordingRead = read
+        await read.value
+        screenRecordingRead = nil
     }
 }
