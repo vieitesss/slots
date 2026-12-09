@@ -10,9 +10,10 @@ import SwiftUI
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
 /// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
-/// out of the Comment, the arrows and `⌫` the mark the sheet has selected, and
-/// `V R E S A T D F Z C` the Markup tools while it is not typing. Every change goes through
-/// `EditSession`, and Done or Discard ends the session.
+/// out of the Comment, `↩` the selected text mark to type in, `Esc` out of a typing or a
+/// selection, the arrows and `⌫` the mark the sheet has selected, and `V R E S A T D F Z C` the
+/// Markup tools while it is not typing. Every change goes through `EditSession`, and Done or
+/// Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -79,7 +80,7 @@ final class Editor {
     /// so the mark it started from is kept until the drag ends.
     private enum MarkGesture {
         case move(id: Mark.ID, from: Mark.Kind, grabbed: CGPoint)
-        case resize(id: Mark.ID, from: Mark.Kind, grip: MarkupEditing.Grip)
+        case resize(id: Mark.ID, from: Mark.Kind, grip: MarkupEditing.Grip, filled: Bool)
     }
     private var gesture: MarkGesture?
     /// The mark the drag has, drawn where the pointer holds it in place of the Shot's own, so a
@@ -328,20 +329,76 @@ final class Editor {
         return Mark(kind: kind, style: style(for: draft.tool))
     }
 
+    // MARK: - Typing a text mark
+
+    /// The text mark being typed in place: a click with the Text tool starts one, and a
+    /// double-click or `↩` opens a mark already on the Shot (spec 24, stories 53, 59).
+    struct TextEdit: Equatable {
+        /// The mark as it stands, with the box the text needs so far.
+        var mark: Mark
+        /// Whether the Shot does not have the mark yet: a new mark left empty files nothing.
+        let isNew: Bool
+    }
+
+    /// The typing session, while there is one. One session is one `session.edit` when it ends.
+    private(set) var textEdit: TextEdit?
+
+    /// The mark being typed, which the field over the canvas draws in place of the canvas.
+    var editingText: Mark? { textEdit?.mark }
+
+    /// Where the mark being typed sits on the canvas, in the canvas's own points.
+    var textEditRect: CGRect? {
+        guard let textEdit, let bounds = MarkupDraft.bounds(of: textEdit.mark.kind)
+        else { return nil }
+        return MarkupDraft.viewRect(
+            bounds,
+            viewSize: frames.shot.size,
+            crop: shot?.crop,
+            shotPoints: shotPoints
+        )
+    }
+
+    /// How many points of the canvas one image point takes, which is what the typed letters and
+    /// their label are drawn at.
+    private var canvasScale: CGFloat {
+        sheetScale > 0 ? 1 / sheetScale : 1
+    }
+
+    /// The size the typed letters are drawn at on the canvas, in its own points.
+    var textEditFontSize: CGFloat {
+        guard let textEdit, case .text(_, _, let fontSize) = textEdit.mark.kind else { return 0 }
+        return fontSize * canvasScale
+    }
+
+    /// The room a filled label keeps inside its box, in the canvas's own points.
+    var textEditInset: CGFloat {
+        MarkupText.textInset(filled: textEdit?.mark.style.filled ?? false) * canvasScale
+    }
+
+    /// The corners of the label behind the typed letters, in the canvas's own points.
+    var textEditCornerRadius: CGFloat {
+        MarkupText.labelCornerRadius * canvasScale
+    }
+
     /// What the sheet draws: the Shot's Markup with the mark the drag has in its new place.
     var shownMarkup: Markup {
-        MarkupEditing.shown(shot?.markup ?? Markup(), with: previewMark)
+        var markup = MarkupEditing.shown(shot?.markup ?? Markup(), with: previewMark)
+        // The field draws the mark being typed, in place, so the canvas draws every other mark.
+        guard let textEdit, !textEdit.isNew else { return markup }
+        markup.marks.removeAll { $0.id == textEdit.mark.id }
+        return markup
     }
 
-    /// The mark the sheet draws selected: the one the drag has, or the Shot's own.
+    /// The mark the sheet draws selected: the one being typed, the one the drag has, or the
+    /// Shot's own.
     var shownSelectedMark: Mark? {
-        previewMark ?? selectedMarkValue
+        editingText ?? previewMark ?? selectedMarkValue
     }
 
-    /// Whether the sheet draws the selected mark's handles: only Select resizes a mark, and only
-    /// where it is at rest (spec 24, story 57).
+    /// Whether the sheet draws the selected mark's handles: only Select resizes a mark, only
+    /// where it is at rest, and never while a mark is being typed in (spec 24, story 57).
     var showsHandles: Bool {
-        phase == .editing && tool == .select
+        phase == .editing && tool == .select && textEdit == nil
     }
 
     /// How many image points one of the sheet's own points takes, which is what a click's
@@ -352,9 +409,10 @@ final class Editor {
     }
 
     /// Where the style bar floats: above the selected mark, kept inside the sheet
-    /// (spec 24, story 60).
+    /// (spec 24, story 60). It is away while a mark is being typed in, which the field's caret and
+    /// the box's outline are enough for.
     var styleBarFrame: CGRect? {
-        guard phase == .editing, let mark = shownSelectedMark,
+        guard phase == .editing, textEdit == nil, let mark = shownSelectedMark,
               let bounds = MarkupDraft.bounds(of: mark.kind)
         else { return nil }
         return EditorLayout.styleBarFrame(
@@ -380,6 +438,8 @@ final class Editor {
     /// (spec 24, stories 48-49).
     func pick(_ tool: MarkupTool) {
         guard phase == .editing else { return }
+        // A mark being typed in is finished by whatever comes next, before the tool changes.
+        finishText()
         if tool == self.tool, tool.isDrawing {
             isToolLocked.toggle()
             return
@@ -401,15 +461,28 @@ final class Editor {
     /// A drag over the Shot, in the canvas's own coordinates: a drawing tool starts the mark and
     /// follows the pointer, and Select picks, moves, or resizes a mark already on the Shot. Shift
     /// is the drawing and resizing constraint. A drawing tool draws over the marks already there;
-    /// only Select picks one (spec 24, stories 46-51, 55, 57).
+    /// only Select picks one (spec 24, stories 46-51, 55, 57). The Text tool is click-to-type: its
+    /// click edits the text mark under it or starts one there (spec 24, stories 53, 59).
     func dragMark(to point: CGPoint, shift: Bool) {
         guard phase == .editing else { return }
         let isFirst = !isDragging
         if isFirst {
             isDragging = true
             takeKeys()
+            // A press on the Shot ends the typing it interrupts, before it does anything else.
+            finishText()
         }
+        // The tool the press works with is the one finishing the typing left behind: an unlocked
+        // Text tool has put itself back to Select, so the press picks or deselects as Select does
+        // rather than starting a second text mark (spec 24, stories 48, 53, 59).
+        let tool = self.tool
         let point = imagePoint(point)
+        if tool == .text {
+            if isFirst {
+                clickText(at: point)
+            }
+            return
+        }
         guard tool.isDrawing else {
             guard tool == .select else { return }
             if isFirst {
@@ -438,15 +511,28 @@ final class Editor {
     }
 
     /// What a press with Select takes hold of: a handle of the selected mark, the topmost mark
-    /// under the pointer, or nothing, which deselects (spec 24, stories 57, 63).
+    /// under the pointer, or nothing, which deselects (spec 24, stories 57, 63). A second press on
+    /// a text mark within the double-click interval opens it for typing instead (story 59).
     private func grab(at point: CGPoint) {
+        let isDoubleClick = isSecondClick(at: point)
+        if isDoubleClick, let mark = textMark(at: point) {
+            gesture = nil
+            previewMark = nil
+            editText(mark)
+            return
+        }
         if let selected = selectedMarkValue,
            let handle = MarkupEditing.handle(
                at: point,
                of: selected.kind,
                tolerance: MarkupEditing.handleTolerance * sheetScale
            ) {
-            gesture = .resize(id: selected.id, from: selected.kind, grip: handle.grip)
+            gesture = .resize(
+                id: selected.id,
+                from: selected.kind,
+                grip: handle.grip,
+                filled: selected.style.filled
+            )
             return
         }
         guard let id = MarkupEditing.pick(
@@ -468,8 +554,17 @@ final class Editor {
         case .move(let id, let from, let grabbed):
             let delta = CGVector(dx: point.x - grabbed.x, dy: point.y - grabbed.y)
             show(id: id, kind: MarkupEditing.moved(from, by: delta))
-        case .resize(let id, let from, let grip):
-            show(id: id, kind: MarkupEditing.resized(from, grip: grip, to: point, isConstrained: shift))
+        case .resize(let id, let from, let grip, let filled):
+            show(
+                id: id,
+                kind: MarkupEditing.resized(
+                    from,
+                    grip: grip,
+                    to: point,
+                    isConstrained: shift,
+                    filled: filled
+                )
+            )
         }
     }
 
@@ -504,6 +599,119 @@ final class Editor {
         edit { $0.markup.marks.append(mark) }
         selectedMark = mark.id
         if !isToolLocked {
+            tool = .select
+        }
+    }
+
+    // MARK: - Typing text
+
+    /// The last press on the Shot, and where it landed, which is what tells a double-click from
+    /// two clicks (spec 24, story 59).
+    private var lastPress: (time: TimeInterval, point: CGPoint)?
+    /// How far from the first press a second one still makes a double-click, in points of the
+    /// sheet.
+    private static let doubleClickSlop: CGFloat = 3
+
+    /// Whether a press is the second of a double-click: within the system's double-click interval,
+    /// and near the press before it.
+    private func isSecondClick(at point: CGPoint) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { lastPress = (now, point) }
+        guard let lastPress else { return false }
+        return now - lastPress.time <= NSEvent.doubleClickInterval
+            && hypot(point.x - lastPress.point.x, point.y - lastPress.point.y)
+                <= Self.doubleClickSlop * sheetScale
+    }
+
+    /// A click with the Text tool: it types into the text mark under the pointer, or starts a new
+    /// one where it landed (spec 24, stories 53, 59).
+    private func clickText(at point: CGPoint) {
+        if let mark = textMark(at: point) {
+            editText(mark)
+            return
+        }
+        let style = style(for: .text)
+        let fontSize = MarkupText.fontSize(for: style.weight)
+        let mark = Mark(
+            kind: .text(
+                text: "",
+                frame: MarkupText.frame(
+                    for: "",
+                    fontSize: fontSize,
+                    at: point,
+                    filled: style.filled
+                ),
+                fontSize: fontSize
+            ),
+            style: style
+        )
+        textEdit = TextEdit(mark: mark, isNew: true)
+        selectedMark = nil
+    }
+
+    /// The text mark under a point, which a click with the Text tool types into rather than
+    /// drawing over (spec 24, story 59).
+    private func textMark(at point: CGPoint) -> Mark? {
+        let markup = shot?.markup ?? Markup()
+        guard let id = MarkupEditing.pick(
+            at: point,
+            in: markup,
+            tolerance: MarkupEditing.pickTolerance * sheetScale
+        ), let mark = markup.marks.first(where: { $0.id == id }), case .text = mark.kind
+        else { return nil }
+        return mark
+    }
+
+    /// Opens a text mark that is already on the Shot for typing in place: its own text, size and
+    /// corner, and its style (spec 24, story 59).
+    private func editText(_ mark: Mark) {
+        guard phase == .editing, case .text = mark.kind else { return }
+        textEdit = TextEdit(mark: mark, isNew: false)
+        selectedMark = mark.id
+    }
+
+    /// The text as it is typed: the box follows it, down and right from where it was placed
+    /// (spec 24, story 53).
+    func setText(_ text: String) {
+        guard var textEdit, case .text(let typed, let frame, let fontSize) = textEdit.mark.kind,
+              typed != text
+        else { return }
+        textEdit.mark.kind = .text(
+            text: text,
+            frame: MarkupText.frame(
+                for: text,
+                fontSize: fontSize,
+                at: frame.origin,
+                filled: textEdit.mark.style.filled
+            ),
+            fontSize: fontSize
+        )
+        self.textEdit = textEdit
+    }
+
+    /// Ends the typing: `↩`, `Esc`, another press or another tool. What was typed becomes one
+    /// `session.edit` — an empty text mark is removed, and a new one left empty files nothing at
+    /// all (spec 24, stories 59, Undo).
+    func finishText() {
+        guard let textEdit else { return }
+        self.textEdit = nil
+        let mark = textEdit.mark
+        guard case .text(let text, _, _) = mark.kind else { return }
+        let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let index = shot?.markup.marks.firstIndex(where: { $0.id == mark.id }) {
+            if isEmpty {
+                edit { $0.markup.marks.remove(at: index) }
+                selectedMark = nil
+            } else {
+                edit { $0.markup.marks[index].kind = mark.kind }
+                selectedMark = mark.id
+            }
+        } else if !isEmpty {
+            edit { $0.markup.marks.append(mark) }
+            selectedMark = mark.id
+        }
+        // The Text tool types one mark and goes back to Select (spec 24, story 48).
+        if tool == .text, !isToolLocked {
             tool = .select
         }
     }
@@ -543,17 +751,41 @@ final class Editor {
     }
 
     /// Changes the style the swatch shows: the selected mark's, and its tool's next mark's
-    /// (spec 24, stories 60-61).
+    /// (spec 24, stories 60-61). A text mark's weight is its size, so choosing one rescales the
+    /// letters and the box with them (story 53).
     func restyle(_ change: (inout Mark.Style) -> Void) {
-        var style = self.style
+        let previous = style
+        var style = previous
         change(&style)
-        guard style != self.style else { return }
+        guard style != previous else { return }
         // The tool remembers how it drew, so the next mark of its kind looks like this one.
         styles[styleTool] = style
         guard let selectedMark,
               let index = shot?.markup.marks.firstIndex(where: { $0.id == selectedMark })
         else { return }
-        edit { $0.markup.marks[index].style = style }
+        let isRemeasured = style.weight != previous.weight || style.filled != previous.filled
+        // Only a new weight sets the size. A Fill change keeps the size the mark's handle chose,
+        // and re-measures just the box, for the label's room (spec 24, stories 53, 309).
+        let weightFontSize = style.weight != previous.weight
+            ? MarkupText.fontSize(for: style.weight)
+            : nil
+        edit { shot in
+            shot.markup.marks[index].style = style
+            guard isRemeasured,
+                  case .text(let text, let frame, let markFontSize) = shot.markup.marks[index].kind
+            else { return }
+            let fontSize = weightFontSize ?? markFontSize
+            shot.markup.marks[index].kind = .text(
+                text: text,
+                frame: MarkupText.frame(
+                    for: text,
+                    fontSize: fontSize,
+                    at: frame.origin,
+                    filled: style.filled
+                ),
+                fontSize: fontSize
+            )
+        }
     }
 
     /// Picks the Slot Done files into: a chip, or `⌘1`-`⌘5`.
@@ -567,7 +799,8 @@ final class Editor {
     func undo() {
         guard !isLeaving, !isEnded else { return }
         // A Comment typed in the last moment is a change like any other, and it goes onto the
-        // stack before the one being undone.
+        // stack before the one being undone: `⌘Z` in the Comment undoes the run just typed, and
+        // the field shows what `refresh` reads back.
         writeComment()
         guard session.undoManager.canUndo else { return }
         session.undoManager.undo()
@@ -589,6 +822,7 @@ final class Editor {
     func recapture() {
         guard phase == .editing, !isNewShot, !isLeaving, !isEnded, !isHidden,
               let captureAgain else { return }
+        finishText()
         // The Comment lands first: the Re-capture is the step the chip and `⌘Z` undo.
         writeComment()
         releaseMouse()
@@ -637,6 +871,12 @@ final class Editor {
         draft = nil
         gesture = nil
         previewMark = nil
+        // A mark an undo took away cannot go on being typed into; one the session has not filed
+        // yet is not the Shot's to lose.
+        if let textEdit, !textEdit.isNew,
+           shot?.markup.marks.contains(where: { $0.id == textEdit.mark.id }) != true {
+            self.textEdit = nil
+        }
         if let selectedMark, shot?.markup.marks.contains(where: { $0.id == selectedMark }) != true {
             self.selectedMark = nil
         }
@@ -649,6 +889,8 @@ final class Editor {
     /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
     func copy() {
         guard phase == .editing else { return }
+        // A mark being typed in lands first: what is copied is what is shown.
+        finishText()
         // A Comment typed in the last 300 ms is still on its way to the Store, and Copy reads the
         // Shot from the Store: the pending write lands first, so what is copied is what is shown.
         writeComment()
@@ -667,6 +909,7 @@ final class Editor {
     /// its place, and the sheet flies into the Menu bar icon.
     func done() {
         guard !isLeaving, !isEnded else { return }
+        finishText()
         file()
         endSession(.done(intoSlot: chosenSlot))
         // A sheet still arriving finishes at once rather than flying again.
@@ -681,6 +924,7 @@ final class Editor {
     /// saved Shot has no Discard, so it keeps what it already has.
     func discard() {
         guard isNewShot, !isLeaving, !isEnded else { return }
+        finishText()
         discardShot()
         endSession(.discard)
         // A sheet still arriving drops without the flight, so the Shot is gone at once.
@@ -844,15 +1088,42 @@ final class Editor {
             pick(slot)
             return true
         }
-        // `⌘Z` and `⇧⌘Z` are the session's stack. In the Comment they are the text view's own
-        // typing undo, so the field keeps them (spec 24, story 76).
+        // `⌘Z` and `⇧⌘Z` are the session's one stack, in the Comment too: its typing reaches that
+        // stack as its own steps, so one stack undoes the typing, the Markup and the crop alike
+        // (spec 24, Undo).
         if event.keyCode == UInt16(kVK_ANSI_Z), flags == .command || flags == [.command, .shift] {
-            guard !isCommentFocused else { return false }
+            // A mark being typed in is not on the stack until the typing ends, so the field keeps
+            // `⌘Z` for the letters typed into it (spec 24, stories 53, 59).
+            guard textEdit == nil else { return false }
             if flags == .command {
                 undo()
             } else {
                 redo()
             }
+            return true
+        }
+        // While a mark is being typed in, `↩` and `Esc` finish it and `Tab` stays in the text: no
+        // key that belongs to the typing picks a tool, deletes the mark or nudges it
+        // (spec 24, stories 59).
+        if textEdit != nil, !isCommentFocused, flags.isEmpty {
+            switch Int(event.keyCode) {
+            case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape:
+                finishText()
+                return true
+            case kVK_Tab:
+                return true
+            default:
+                break
+            }
+        }
+        // `↩` opens the selected text mark for typing, the way a double-click on it does
+        // (spec 24, story 59). In the Comment it adds a line, so the field keeps it.
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Return)
+            || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
+            guard !isCommentFocused, phase == .editing, let selected = selectedMarkValue,
+                  case .text = selected.kind
+            else { return false }
+            editText(selected)
             return true
         }
         if flags.isEmpty, event.keyCode == UInt16(kVK_Tab) {
@@ -878,8 +1149,9 @@ final class Editor {
             return false
         }
         // Arrows nudge the selected mark and `⌫` deletes it: both are the sheet's while the
-        // Comment does not have the keys, and each press is one edit (spec 24, stories 57-58).
-        if !isCommentFocused, phase == .editing {
+        // Comment does not have the keys and nothing is being typed, and each press is one edit
+        // (spec 24, stories 57-58).
+        if !isCommentFocused, textEdit == nil, phase == .editing {
             if event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                let direction = Self.nudgeDirection(event.keyCode) {
                 return nudge(by: direction, far: flags.contains(.shift))
@@ -888,9 +1160,9 @@ final class Editor {
                 return deleteSelectedMark()
             }
         }
-        // The tools are on the left hand, and they are letters: the Comment keeps its typing
-        // (spec 24, story 47).
-        if flags.isEmpty, !isCommentFocused, phase == .editing,
+        // The tools are on the left hand, and they are letters: the Comment keeps its typing, and
+        // so does a mark being typed in (spec 24, story 47).
+        if flags.isEmpty, !isCommentFocused, textEdit == nil, phase == .editing,
            let character = event.charactersIgnoringModifiers?.first,
            let tool = MarkupTool.tool(for: character) {
             pick(tool)

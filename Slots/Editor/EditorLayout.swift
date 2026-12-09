@@ -362,11 +362,11 @@ enum EditorLayout {
             + styleBarSpacing * CGFloat(Ink.allCases.count - 1)
         var controls = Weight.allCases.map { pillWidth($0.rawValue.capitalized) }
         switch tool {
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .text:
             controls.append(pillWidth("Fill"))
         case .loupe:
             controls += Zoom.allCases.map { pillWidth($0.label) }
-        case .select, .line, .arrow, .text, .pen, .highlighter, .crop:
+        case .select, .line, .arrow, .pen, .highlighter, .crop:
             break
         }
         controls.append(styleBarDeleteWidth)

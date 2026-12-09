@@ -102,8 +102,8 @@ enum MarkupEditing {
     // MARK: - Handles
 
     /// The handles a mark resizes by, in image points: eight on a box, one at each end of a line
-    /// or arrow, and the four corners for a stroke and a loupe, whose handles keep the lens round.
-    /// A text mark's handle comes with the Text tool.
+    /// or arrow, the four corners for a stroke and a loupe, whose handles keep the lens round, and
+    /// the one on a text mark that scales its font (spec 24, Markup "Editing marks").
     static func handles(of kind: Mark.Kind) -> [Handle] {
         switch kind {
         case .rect(let frame), .ellipse(let frame):
@@ -115,8 +115,8 @@ enum MarkupEditing {
             guard let frame = MarkupDraft.bounds(of: kind) else { return [] }
             let corners: [Grip] = [.topLeft, .topRight, .bottomRight, .bottomLeft]
             return corners.map { Handle(grip: $0, point: gripPoint($0, of: frame)) }
-        case .text:
-            return []
+        case .text(_, let frame, _):
+            return [Handle(grip: .bottomRight, point: CGPoint(x: frame.maxX, y: frame.maxY))]
         }
     }
 
@@ -164,14 +164,16 @@ enum MarkupEditing {
     // MARK: - Resizing
 
     /// The mark `kind` with `grip` dragged to `point`: a box moves the sides the grip holds, a
-    /// line or arrow moves its end, a stroke scales into its new box, and a loupe takes the
-    /// radius its grip is dragged to. Shift squares a corner and snaps an end to 45°, as it does
-    /// while drawing (spec 24, stories 50, 57).
+    /// line or arrow moves its end, a stroke scales into its new box, a loupe takes the radius its
+    /// grip is dragged to, and a text mark's letters scale (`filled` is only here to measure
+    /// them). Shift squares a corner and snaps an end to 45°, as it does while drawing
+    /// (spec 24, stories 50, 57).
     static func resized(
         _ kind: Mark.Kind,
         grip: Grip,
         to point: CGPoint,
-        isConstrained: Bool
+        isConstrained: Bool,
+        filled: Bool
     ) -> Mark.Kind {
         switch kind {
         case .rect(let frame):
@@ -195,7 +197,7 @@ enum MarkupEditing {
             let radius = max(abs(point.x - center.x), abs(point.y - center.y))
             return .loupe(center: center, radius: radius)
         case .text:
-            return kind
+            return MarkupText.scaled(kind, filled: filled, to: point)
         }
     }
 

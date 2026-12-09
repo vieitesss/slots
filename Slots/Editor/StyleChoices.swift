@@ -77,7 +77,9 @@ struct ToolOptions: View {
 
     var body: some View {
         switch editor.styleTool {
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .text:
+            // A filled text mark is a coloured label behind its letters, which is what Copy draws
+            // (spec 24, stories 51-53).
             Pill(label: "Fill", isChosen: editor.style.filled, height: height) {
                 editor.restyle { $0.filled.toggle() }
             }
@@ -89,7 +91,7 @@ struct ToolOptions: View {
                     }
                 }
             }
-        case .select, .line, .arrow, .text, .pen, .highlighter, .crop:
+        case .select, .line, .arrow, .pen, .highlighter, .crop:
             EmptyView()
         }
     }
