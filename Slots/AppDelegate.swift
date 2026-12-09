@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let stage = Stage()
     private var store: Store?
     private var captureSession: CaptureSession?
+    private var preview: Preview?
     private var statusItem: NSStatusItem?
     private var hotkeys: Hotkeys?
 
@@ -21,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.store = store
         captureSession = CaptureSession(store: store, stage: stage)
+        let preview = Preview(store: store, stage: stage)
+        // A capture ends at the Preview, which files or discards what it shows.
+        captureSession?.onCaptured = { [weak preview] shot, origin in
+            preview?.show(shot, from: origin)
+        }
+        self.preview = preview
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
@@ -113,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func startCapture(_ sender: Any?) {
+        // A capture replaces the Preview: the Shot it shows is filed at once, so
+        // back-to-back captures never lose one.
+        preview?.fileNow()
         captureSession?.start()
     }
 

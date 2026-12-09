@@ -4,10 +4,12 @@ import SwiftUI
 /// One transparent, borderless, non-activating panel per screen: the window every
 /// transient surface is drawn on (ADR 0006).
 ///
-/// The panels host SwiftUI content, so the Preview, the editor, and the palette
-/// join the capture surface here later. The stage is never ordered out. An idle
-/// stage draws nothing, ignores the mouse, and is fully transparent, so neither a
-/// click nor a screenshot reaches it.
+/// The panels host SwiftUI content: capture covers every screen and takes the mouse
+/// and keys there, while the Preview draws on the one screen its Shot came from and
+/// takes the mouse only while the pointer is over its card. The editor and the palette
+/// join them here later. The stage is never ordered out. An idle stage draws nothing,
+/// ignores the mouse, and is fully transparent, so neither a click nor a screenshot
+/// reaches it.
 @MainActor
 final class Stage {
     /// A stage panel takes keys only while its surface asks for them, and it
@@ -41,10 +43,21 @@ final class Stage {
         var displayID: CGDirectDisplayID { screen.displayID }
     }
 
+    /// Which screens the presented surface draws on: capture covers every screen,
+    /// and a surface that belongs to one Shot draws on the one screen it came from.
+    private enum Scope {
+        case everyScreen
+        case screen(CGDirectDisplayID)
+    }
+
     private var surfaces: [Surface] = []
     private var content: ((NSScreen) -> AnyView)?
     private var keyHandler: ((NSEvent) -> Bool)?
     private var isPresented = false
+    private var scope: Scope = .everyScreen
+    /// Whether the presented surface takes the mouse from the app underneath. Only a
+    /// surface drawn over the whole screen, like capture, does.
+    private var takesMouse = true
     private var screenObserver: (any NSObjectProtocol)?
 
     init() {
@@ -63,6 +76,8 @@ final class Stage {
     func present(keyHandler: ((NSEvent) -> Bool)?, content: @escaping (NSScreen) -> AnyView) {
         self.keyHandler = keyHandler
         self.content = content
+        scope = .everyScreen
+        takesMouse = true
         isPresented = true
         sync()
         for surface in surfaces {
@@ -70,32 +85,77 @@ final class Stage {
         }
     }
 
-    /// Draws one surface's content and puts it in the presented state: visible,
-    /// taking the mouse, and in front. A surface made while the stage is presented
-    /// gets this too, so a screen that arrives mid-capture is live at once.
+    /// Draws `content` on one display only, and out of the way: the surface takes the
+    /// mouse only where `takeMouse(_:on:)` says the pointer is over it, and it never
+    /// takes keys. Every other screen draws nothing.
+    func present(on screen: NSScreen, content: @escaping (NSScreen) -> AnyView) {
+        self.keyHandler = nil
+        self.content = content
+        scope = .screen(screen.displayID)
+        takesMouse = false
+        isPresented = true
+        sync()
+        for surface in surfaces {
+            show(surface)
+        }
+    }
+
+    /// Hands the mouse to the presented surface, or back to the app underneath.
+    func takeMouse(_ takes: Bool, on screen: NSScreen?) {
+        takesMouse = takes
+        surface(on: screen)?.panel.ignoresMouseEvents = !takes
+    }
+
+    /// Draws one surface's content and puts it in the presented state: visible and in
+    /// front, with whatever part of the screen it covers. A surface made while the
+    /// stage is presented gets this too, so a screen that arrives mid-capture is live
+    /// at once.
     private func show(_ surface: Surface) {
+        guard draws(on: surface) else {
+            surface.host.rootView = AnyView(EmptyView())
+            surface.panel.keyHandler = nil
+            surface.panel.alphaValue = 0
+            surface.panel.ignoresMouseEvents = true
+            return
+        }
         surface.host.rootView = content?(surface.screen) ?? AnyView(EmptyView())
         surface.panel.keyHandler = keyHandler
+        // A surface that takes the mouse only over its own content must not become
+        // key on that click: a Preview never takes focus.
+        surface.panel.becomesKeyOnlyIfNeeded = !takesMouse
         surface.panel.alphaValue = 1
-        surface.panel.ignoresMouseEvents = false
+        surface.panel.ignoresMouseEvents = !takesMouse
         surface.panel.orderFrontRegardless()
+    }
+
+    private func draws(on surface: Surface) -> Bool {
+        switch scope {
+        case .everyScreen: true
+        case .screen(let display): surface.displayID == display
+        }
+    }
+
+    private func surface(on screen: NSScreen?) -> Surface? {
+        screen.flatMap { screen in
+            surfaces.first { $0.displayID == screen.displayID }
+        } ?? surfaces.first
     }
 
     /// Becomes key without activating Slots, and only while a surface needs keys.
     func makeKey(on screen: NSScreen?) {
-        let surface = screen.flatMap { screen in
-            surfaces.first { $0.displayID == screen.displayID }
-        } ?? surfaces.first
-        surface?.panel.makeKey()
+        surface(on: screen)?.panel.makeKey()
     }
 
     /// Empties the stage: nothing is drawn, the mouse and keys pass through, and
     /// the composited frame no longer holds any part of Slots.
     func clear() {
         isPresented = false
+        scope = .everyScreen
+        takesMouse = true
         for surface in surfaces {
             surface.host.rootView = AnyView(EmptyView())
             surface.panel.keyHandler = nil
+            surface.panel.becomesKeyOnlyIfNeeded = false
             surface.panel.alphaValue = 0
             surface.panel.ignoresMouseEvents = true
             surface.panel.resignKey()
