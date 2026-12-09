@@ -123,8 +123,45 @@ struct MarkupDraft: Equatable {
         }
     }
 
+    /// A rect in image points, in the canvas's own points, where the canvas draws the Shot's
+    /// cropped part at `viewSize`: the one mapping of a mark onto the sheet, which the canvas
+    /// draws its outline and handles with and the editor places the style bar with.
+    static func viewRect(
+        _ rect: CGRect,
+        viewSize: CGSize,
+        crop: CGRect?,
+        shotPoints: CGSize
+    ) -> CGRect? {
+        guard shotPoints.width > 0, shotPoints.height > 0 else { return nil }
+        let scaleX = viewSize.width / shotPoints.width
+        let scaleY = viewSize.height / shotPoints.height
+        return CGRect(
+            x: (rect.minX - (crop?.minX ?? 0)) * scaleX,
+            y: (rect.minY - (crop?.minY ?? 0)) * scaleY,
+            width: rect.width * scaleX,
+            height: rect.height * scaleY
+        )
+    }
+
+    /// Where a handle's point in image points lands in the canvas, which is a corner of a rect
+    /// that has no size at all.
+    static func viewPoint(
+        _ point: CGPoint,
+        viewSize: CGSize,
+        crop: CGRect?,
+        shotPoints: CGSize
+    ) -> CGPoint? {
+        viewRect(
+            CGRect(origin: point, size: .zero),
+            viewSize: viewSize,
+            crop: crop,
+            shotPoints: shotPoints
+        )?.origin
+    }
+
     /// `end` pulled onto the nearest 45° ray from `start`, keeping how far along that ray it lies.
-    private static func snapped(from start: CGPoint, to end: CGPoint) -> CGPoint {
+    /// Shift's constraint while drawing a line or a stroke, and while resizing one by its end.
+    static func snapped(from start: CGPoint, to end: CGPoint) -> CGPoint {
         let (dx, dy) = (end.x - start.x, end.y - start.y)
         guard hypot(dx, dy) > 0 else { return end }
         let step = CGFloat.pi / 4
