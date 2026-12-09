@@ -11,8 +11,47 @@ import SwiftUI
 /// them here later. The stage is never ordered out. An idle stage draws nothing,
 /// ignores the mouse, and is fully transparent, so neither a click nor a screenshot
 /// reaches it.
+///
+/// One surface owns the stage at a time. Every `present` takes an `Owner`, and only the
+/// owner that presented last is obeyed: a replaced surface's `clear` and `takeMouse` do
+/// nothing, so a flow that ends late cannot empty the surface that replaced it.
 @MainActor
 final class Stage {
+    /// The right to draw on the stage, one per flow.
+    ///
+    /// A surface makes one when its flow starts and hands it to every stage call it
+    /// makes. The stage tells a replaced owner through `onEvicted`, so it can end its own
+    /// flow instead of leaving it half-running on someone else's stage.
+    @MainActor
+    final class Owner {
+        /// Runs when another owner takes the stage.
+        var onEvicted: (@MainActor () -> Void)?
+    }
+
+    /// The stage's one rule: one owner at a time, and only the owner that claimed it last
+    /// is obeyed. A value with no UI in it, so the rule can be read as a whole.
+    struct Ownership<Owner: AnyObject> {
+        private var current: Owner?
+
+        /// Gives the stage to `owner` and hands back the owner it replaced, if any.
+        /// Claiming again as the same owner replaces nobody.
+        mutating func claim(_ owner: Owner) -> Owner? {
+            guard current !== owner else { return nil }
+            let previous = current
+            current = owner
+            return previous
+        }
+
+        func isCurrent(_ owner: Owner) -> Bool { current === owner }
+
+        /// The owner gives the stage up on its own terms: its later calls are no longer
+        /// obeyed, and the next owner evicts nobody.
+        mutating func release(_ owner: Owner) {
+            guard current === owner else { return }
+            current = nil
+        }
+    }
+
     /// A stage panel takes keys only while its surface asks for them, and it
     /// never activates Slots: making a non-activating panel key is Spotlight's
     /// trick, and it leaves the app in front alone.
@@ -54,6 +93,7 @@ final class Stage {
     private var surfaces: [Surface] = []
     private var content: ((NSScreen) -> AnyView)?
     private var keyHandler: ((NSEvent) -> Bool)?
+    private var ownership = Ownership<Owner>()
     private var isPresented = false
     private var scope: Scope = .everyScreen
     /// Whether the presented surface takes the mouse from the app underneath. Only a
@@ -71,50 +111,71 @@ final class Stage {
         }
     }
 
-    /// Draws `content` full screen on every display and takes the mouse. Keys are
-    /// offered to `keyHandler` first; everything it declines goes where it would
-    /// have gone.
-    func present(keyHandler: ((NSEvent) -> Bool)?, content: @escaping (NSScreen) -> AnyView) {
-        self.keyHandler = keyHandler
-        self.content = content
-        scope = .everyScreen
-        takesMouse = true
-        isPresented = true
-        sync()
-        for surface in surfaces {
-            show(surface)
-        }
+    /// Draws `content` full screen on every display and takes the mouse for `owner`. Keys
+    /// are offered to `keyHandler` first; everything it declines goes where it would have
+    /// gone.
+    func present(
+        _ owner: Owner,
+        keyHandler: ((NSEvent) -> Bool)?,
+        content: @escaping (NSScreen) -> AnyView
+    ) {
+        draw(owner, keyHandler: keyHandler, content: content, scope: .everyScreen, takesMouse: true)
     }
 
     /// Draws `content` on one display only, and out of the way: the surface takes the
-    /// mouse only where `takeMouse(_:on:)` says the pointer is over it, and it never
+    /// mouse only where `takeMouse(_:on:owner:)` says the pointer is over it, and it never
     /// takes keys. Every other screen draws nothing.
-    func present(on screen: NSScreen, content: @escaping (NSScreen) -> AnyView) {
-        present(on: screen, keyHandler: nil, content: content)
+    func present(_ owner: Owner, on screen: NSScreen, content: @escaping (NSScreen) -> AnyView) {
+        present(owner, on: screen, keyHandler: nil, content: content)
     }
 
-    /// Draws `content` on one display as a surface that needs the keys: the editor. It takes
-    /// the mouse only where `takeMouse(_:on:)` says the pointer is over its sheet, so every
-    /// other click reaches the app underneath, while a click on the sheet makes the panel key
-    /// again without activating Slots (ADR 0006). Keys are offered to `keyHandler` first.
+    /// Draws `content` on one display for `owner` as a surface that needs the keys: the
+    /// editor. It takes the mouse only where `takeMouse(_:on:owner:)` says the pointer is
+    /// over its sheet, so every other click reaches the app underneath, while a click on the
+    /// sheet makes the panel key again without activating Slots (ADR 0006). Keys are offered
+    /// to `keyHandler` first.
     func present(
+        _ owner: Owner,
         on screen: NSScreen,
         keyHandler: ((NSEvent) -> Bool)?,
         content: @escaping (NSScreen) -> AnyView
     ) {
+        draw(
+            owner,
+            keyHandler: keyHandler,
+            content: content,
+            scope: .screen(screen.displayID),
+            takesMouse: false
+        )
+    }
+
+    /// Takes the stage for `owner` and draws its content. The surface that held it is told
+    /// only after the new content is up: its eviction may empty what it still holds, and
+    /// that clear belongs to a replaced owner, so it does nothing.
+    private func draw(
+        _ owner: Owner,
+        keyHandler: ((NSEvent) -> Bool)?,
+        content: @escaping (NSScreen) -> AnyView,
+        scope: Scope,
+        takesMouse: Bool
+    ) {
+        let replaced = ownership.claim(owner)
         self.keyHandler = keyHandler
         self.content = content
-        scope = .screen(screen.displayID)
-        takesMouse = false
+        self.scope = scope
+        self.takesMouse = takesMouse
         isPresented = true
         sync()
         for surface in surfaces {
             show(surface)
         }
+        replaced?.onEvicted?()
     }
 
-    /// Hands the mouse to the presented surface, or back to the app underneath.
-    func takeMouse(_ takes: Bool, on screen: NSScreen?) {
+    /// Hands the mouse to the presented surface, or back to the app underneath, for `owner`.
+    /// A replaced owner's call does nothing.
+    func takeMouse(_ takes: Bool, on screen: NSScreen?, owner: Owner) {
+        guard ownership.isCurrent(owner) else { return }
         takesMouse = takes
         surface(on: screen)?.panel.ignoresMouseEvents = !takes
     }
@@ -159,9 +220,12 @@ final class Stage {
         surface(on: screen)?.panel.makeKey()
     }
 
-    /// Empties the stage: nothing is drawn, the mouse and keys pass through, and
-    /// the composited frame no longer holds any part of Slots.
-    func clear() {
+    /// Empties the stage for its owner: nothing is drawn, the mouse and keys pass through,
+    /// and the composited frame no longer holds any part of Slots. A replaced owner's clear
+    /// does nothing, and it does not take the stage back from its new owner.
+    func clear(_ owner: Owner) {
+        guard ownership.isCurrent(owner) else { return }
+        ownership.release(owner)
         isPresented = false
         scope = .everyScreen
         takesMouse = true
@@ -173,6 +237,13 @@ final class Stage {
             surface.panel.ignoresMouseEvents = true
             surface.panel.resignKey()
         }
+    }
+
+    /// The owner leaves the stage without emptying it, because the next surface draws in the
+    /// same turn: the Preview handing its Shot to the editor, and the editor stepping aside
+    /// for a Re-capture. A replaced owner's release does nothing.
+    func release(_ owner: Owner) {
+        ownership.release(owner)
     }
 
     /// Follows the current displays: a panel is added for each new screen, and the

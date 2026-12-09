@@ -79,6 +79,9 @@ final class Preview {
 
     private let store: Store
     private let stage: Stage
+    /// The card's claim on the stage. Another surface taking the stage ends the card the
+    /// way a capture replacing it does: the Shot is filed at once, with no flight.
+    private let owner = Stage.Owner()
     private let hotkeys = PreviewHotkeys()
     private var timer: Timer?
     /// Whether a copy is on its way: a second Copy waits for the first one, because
@@ -98,6 +101,7 @@ final class Preview {
         hotkeys.onFile = { [weak self] in self?.fileNow() }
         hotkeys.onCopy = { [weak self] in self?.copyAndFile() }
         hotkeys.onSlot = { [weak self] slot in self?.file(into: slot) }
+        owner.onEvicted = { [weak self] in self?.evicted() }
     }
 
     /// The card's frame on a screen, in AppKit's screen space.
@@ -155,7 +159,7 @@ final class Preview {
         glassOpacity = 0
         shotOpacity = 1
         panesOpacity = 0
-        stage.present(on: origin.screen) { [weak self] screen in
+        stage.present(owner, on: origin.screen) { [weak self] screen in
             guard let self else { return AnyView(EmptyView()) }
             return AnyView(PreviewCard(preview: self, screen: screen))
         }
@@ -338,7 +342,7 @@ final class Preview {
         guard hovering != isHovering else { return }
         if hovering {
             isHovering = true
-            stage.takeMouse(true, on: origin.screen)
+            stage.takeMouse(true, on: origin.screen, owner: owner)
             hotkeys.register()
         } else {
             pointerLeftCard()
@@ -351,7 +355,7 @@ final class Preview {
     func pointerLeftCard() {
         guard isHovering else { return }
         isHovering = false
-        stage.takeMouse(false, on: origin?.screen)
+        stage.takeMouse(false, on: origin?.screen, owner: owner)
         hotkeys.unregister()
     }
 
@@ -361,7 +365,7 @@ final class Preview {
         pauseClock()
         hotkeys.unregister()
         isHovering = false
-        stage.takeMouse(false, on: origin?.screen)
+        stage.takeMouse(false, on: origin?.screen, owner: owner)
     }
 
     private func stopClock() {
@@ -503,12 +507,20 @@ final class Preview {
 
     // MARK: - Ending
 
+    /// Another surface took the stage — the welcome card's Done flight, or the palette:
+    /// the card goes at once and the Shot it shows is filed, as a capture replacing the
+    /// card files it. No flight, because the stage is already drawing something else, and
+    /// no countdown left running to empty that surface later (issue #25).
+    private func evicted() {
+        fileAtOnce()
+    }
+
     /// Empties the card at once and stops its clock and keys, cancelling whatever flight
     /// was running. What the Store holds is the caller's business: filing, copying,
     /// discarding, or leaving it pending.
     private func dismiss() {
         reset()
-        stage.clear()
+        stage.clear(owner)
     }
 
     /// Hands the Shot to the editor: the card stops everything it was doing, and the stage
@@ -516,6 +528,9 @@ final class Preview {
     /// the flight into the sheet starts on the card itself.
     private func handOver() {
         reset()
+        // The editor draws in this same turn: the stage changes hands without being emptied,
+        // and the card is not told it was replaced by the surface it just handed over to.
+        stage.release(owner)
     }
 
     /// Puts the card back to nothing shown, with no flight on its way and no keys or mouse

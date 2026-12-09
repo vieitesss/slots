@@ -105,6 +105,8 @@ final class Editor {
 
     private let store: Store
     private let stage: Stage
+    /// The editor's claim on the stage. Another surface taking the stage acts as Done.
+    private let owner = Stage.Owner()
     private let session: EditSession
     private let screen: NSScreen
     private var timer: Timer?
@@ -137,6 +139,7 @@ final class Editor {
         // A new Shot's Done files into the Current Slot until another chip is picked.
         self.chosenSlot = store.library.currentSlot
         self.comment = store.shots[shot]?.comment ?? ""
+        owner.onEvicted = { [weak self] in self?.finishAtOnce() }
     }
 
     /// Whether a flight is taking the sheet away: nothing it can do runs a second time.
@@ -171,7 +174,7 @@ final class Editor {
     /// and how the sheet comes back after a Re-capture.
     private func showSheet() {
         isHidden = false
-        stage.present(on: screen, keyHandler: { [weak self] event in
+        stage.present(owner, on: screen, keyHandler: { [weak self] event in
             self?.handleKey(event) ?? false
         }, content: { [weak self] screen in
             guard let self else { return AnyView(EmptyView()) }
@@ -590,6 +593,9 @@ final class Editor {
         writeComment()
         releaseMouse()
         isHidden = true
+        // The capture draws in this same turn: the stage changes hands without being
+        // emptied, and the editor is not told it was replaced by its own Re-capture.
+        stage.release(owner)
         captureAgain { [weak self] captured in
             self?.recaptured(captured)
         }
@@ -804,7 +810,7 @@ final class Editor {
         commentWrite = nil
         stopPolling()
         releaseMouse()
-        stage.clear()
+        stage.clear(owner)
         onEnd?()
     }
 
@@ -945,7 +951,7 @@ final class Editor {
             return
         }
         takesMouse = true
-        stage.takeMouse(true, on: screen)
+        stage.takeMouse(true, on: screen, owner: owner)
     }
 
     /// Gives the mouse back to the app underneath, and drops the drag the pointer took with it: a
@@ -957,7 +963,7 @@ final class Editor {
         isDragging = false
         guard takesMouse else { return }
         takesMouse = false
-        stage.takeMouse(false, on: screen)
+        stage.takeMouse(false, on: screen, owner: owner)
     }
 
     /// Reported the way Capture and the Preview report: the editor must never take focus, so
