@@ -157,8 +157,9 @@ final class Palette {
         )
     }
 
-    /// The stack's cards for the current selection: the geometry every card is placed by.
-    var stack: PaletteStack { PaletteStack() }
+    /// The stack's cards for the current selection: the geometry every card is placed by, and
+    /// the one its hover band is read from, centred where the Hotkey banner leaves its column.
+    var stack: PaletteStack { PaletteStack(showingBanner: hasHotkeyConflict) }
 
     // MARK: - Opening and closing
 
@@ -297,8 +298,12 @@ final class Palette {
     }
 
     /// `1`–`5`, and a click on a Slot's chip: the Slot is viewed, which makes it current.
+    ///
+    /// A Comment still being typed is left first, landing on the Shot it was typed for: another
+    /// Slot is another Shot's Comment, and the panel's own keys come back with it.
     func viewSlot(_ slotNumber: Int) {
         guard (1...Library.slotCount).contains(slotNumber), slotNumber != currentSlot else { return }
+        leaveComment()
         selected = nil
         hovered = nil
         scrolling = PaletteScrolling()
@@ -325,6 +330,9 @@ final class Palette {
     private func select(at index: Int) {
         let shots = shots
         guard shots.indices.contains(index) else { return }
+        // A click or a scroll can move the large view while the Comment is being typed in: the
+        // text is that Shot's, so it lands there and the field is left (spec 24, story 91).
+        leaveComment()
         selected = shots[index]
         // The next tick reads the pointer again; until then no card is brought forward.
         hovered = nil
@@ -402,6 +410,10 @@ final class Palette {
 
     /// `⌘↩`, `Tab`, and `Esc` while typing: the field keeps what was typed and the panel's keys
     /// come back. `Esc` here leaves the field rather than closing the panel.
+    ///
+    /// A change of what the large view shows — another Slot, or another Shot — leaves it the same
+    /// way, so the panel's own keys work at once and what was typed stays on the Shot whose
+    /// Comment it is (spec 24, story 91).
     func leaveComment() {
         writeComment()
         isCommentFocused = false

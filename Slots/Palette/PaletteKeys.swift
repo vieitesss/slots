@@ -59,13 +59,12 @@ struct PaletteKeyState: Equatable {
 /// 101–104).
 enum PaletteKeyRules {
     static func action(for key: PaletteKey, in state: PaletteKeyState) -> PaletteAction {
-        // While the Comment is being typed in, the field has the single-key shortcuts and `⌘Z`:
-        // only the ways out are the palette's, and `Esc` leaves the field instead of closing the
-        // panel. The panel's own `⌘` keys are not typing, so they stay the palette's.
+        // While the Comment is being typed in, the field has the single-key shortcuts, `⌘C`
+        // and `⌘Z`: only the ways out, and the keys that cannot be typed, are the palette's, and
+        // `Esc` leaves the field instead of closing the panel.
         if state.isCommentFocused {
             switch key {
             case .tab, .leaveComment, .escape: return .leaveComment
-            case .copy: return state.hasShot ? .copyShot : .none
             case .copySlot: return state.canCopySlot ? .copySlot : .none
             case .settings: return .openSettings
             default: return .none

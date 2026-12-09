@@ -305,6 +305,15 @@ struct PaletteStack: Equatable {
     }
 }
 
+/// The stack as the panel draws it: the selected card centred where the Hotkey banner leaves the
+/// stack's column, so the cards are drawn and hover-tested as one of the panel's rows (spec 24,
+/// story 105).
+extension PaletteStack {
+    init(showingBanner banner: Bool) {
+        self.init(centre: PaletteLayout.stackCentre(showingBanner: banner))
+    }
+}
+
 /// Scrolling over the stack moves the selection: one step per wheel notch, or per 24 pt of
 /// trackpad travel (spec 24, story 89).
 ///
