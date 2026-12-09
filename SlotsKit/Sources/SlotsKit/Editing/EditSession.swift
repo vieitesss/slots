@@ -34,6 +34,25 @@ public final class EditSession {
         transition(to: shot, undoingTo: before, actionName: Self.editActionName)
     }
 
+    /// Replaces the capture with a fresh one: the Markup and the crop go, the Comment and the Shot's
+    /// place in its Slot stay. One undo step that brings the old image, Markup and crop back.
+    public func recapture(png: Data, pixelSize: CGSize, scale: CGFloat) throws {
+        guard var shot = store.shots[shotID] else { return }
+        let before = shot
+        // The image gets a name of its own, so the one it replaces stays for the undo.
+        shot.original = try store.writeOriginal(png, for: shotID)
+        shot.pixelSize = pixelSize
+        shot.scale = scale
+        shot.crop = nil
+        shot.markup = Markup()
+        transition(to: shot, undoingTo: before, actionName: Self.recaptureActionName)
+    }
+
+    /// Whether Re-capture is the last change, for the "Re-captured" chip.
+    public var isRecaptured: Bool {
+        undoManager.canUndo && undoManager.undoActionName == Self.recaptureActionName
+    }
+
     /// Puts `next` in the store and registers one undo step that goes back to `other`.
     private func transition(to next: Shot, undoingTo other: Shot, actionName: String) {
         store.updateShot(next)

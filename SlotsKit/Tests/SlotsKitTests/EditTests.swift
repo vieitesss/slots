@@ -113,4 +113,100 @@ struct EditTests {
 
         #expect(session.undoManager.canUndo == false)
     }
+
+    // MARK: - Re-capture
+
+    /// A saved Shot with a white capture, a Comment, a crop and one mark on it.
+    private func editedShot(in root: URL) throws -> Shot.ID {
+        try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            crop: CGRect(x: 2, y: 2, width: 10, height: 10),
+            marks: [rectMark(CGRect(x: 4, y: 4, width: 6, height: 6))],
+            comment: "Keep me",
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+    }
+
+    @Test func recaptureReplacesTheImageAndClearsMarkupAndCrop() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try editedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+
+        try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+
+        let shot = try #require(store.shots[id])
+        #expect(shot.original != "original.png")
+        #expect(shot.original.hasPrefix("original-"))
+        #expect(try Data(contentsOf: shotFolder(root, id).appending(path: shot.original)) == fresh)
+        #expect(shot.pixelSize == CGSize(width: 20, height: 10))
+        #expect(shot.scale == 2)
+        #expect(shot.crop == nil)
+        #expect(shot.markup.marks.isEmpty)
+        // The Comment and the Shot's place in its Slot are kept.
+        #expect(shot.comment == "Keep me")
+        #expect(store.library.slots[0].shots == [id])
+        // The image the Shot no longer points at waits for the session to end.
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).appending(path: "original.png").path))
+    }
+
+    @Test func undoingARecaptureBringsTheOldImageMarkupAndCropBack() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try editedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+
+        try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+        let recaptured = try #require(store.shots[id])
+
+        session.undoManager.undo()
+
+        let restored = try #require(store.shots[id])
+        #expect(restored.original == "original.png")
+        #expect(restored.pixelSize == CGSize(width: 40, height: 30))
+        #expect(restored.scale == 1)
+        #expect(restored.crop == CGRect(x: 2, y: 2, width: 10, height: 10))
+        #expect(restored.markup.marks.count == 1)
+        #expect(restored.comment == "Keep me")
+
+        session.undoManager.redo()
+        #expect(store.shots[id] == recaptured)
+    }
+
+    @Test func theChipShowsOnlyWhileRecaptureIsTheLastChange() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try savedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+
+        #expect(session.isRecaptured == false)
+        session.edit { $0.comment = "A note" }
+        #expect(session.isRecaptured == false)
+
+        try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+        #expect(session.isRecaptured)
+
+        // A later change is the last one now.
+        session.edit { $0.comment = "Another note" }
+        #expect(session.isRecaptured == false)
+
+        // Undoing that change makes the Re-capture the last one again, and `⌘Z` from there
+        // undoes the Re-capture itself.
+        session.undoManager.undo()
+        #expect(session.isRecaptured)
+        session.undoManager.undo()
+        #expect(session.isRecaptured == false)
+        #expect(store.shots[id]?.original == "original.png")
+    }
 }

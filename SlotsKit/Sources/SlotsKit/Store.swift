@@ -184,6 +184,15 @@ public final class Store {
 
     // MARK: - Editing
 
+    /// Writes a Re-capture's image as a new file in the Shot's folder and returns its file name.
+    ///
+    /// A name of its own, so the image the Shot pointed at before stays until the session ends.
+    func writeOriginal(_ png: Data, for id: Shot.ID) throws -> String {
+        let name = "original-\(UUID().uuidString.lowercased()).png"
+        try storage.write(png, to: storage.shotDirectory(id).appending(path: name))
+        return name
+    }
+
     /// Changes one Shot in place: the editor's Markup, crop, Comment and Re-capture all land here.
     ///
     /// The Shot's `shot.json` reaches the disk through the background writer, and its cache is
