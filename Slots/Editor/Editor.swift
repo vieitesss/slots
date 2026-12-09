@@ -183,7 +183,7 @@ final class Editor {
         })
         // The editor takes the keys without activating Slots, so its own keys work at once
         // (ADR 0006).
-        stage.makeKey(on: screen)
+        stage.makeKey(on: screen, owner: owner)
     }
 
     /// The Shot's untouched capture at the size the sheet draws it, with its Markup drawn over it
@@ -1174,7 +1174,7 @@ final class Editor {
     /// A click on the sheet: the editor takes the keys back without activating Slots, after a
     /// click on the app underneath took them away (spec 24, story 42).
     func takeKeys() {
-        stage.makeKey(on: screen)
+        stage.makeKey(on: screen, owner: owner)
     }
 
     /// The direction an arrow key nudges in image points, where y grows down the Shot.

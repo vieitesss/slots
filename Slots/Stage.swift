@@ -225,8 +225,10 @@ final class Stage {
         } ?? surfaces.first
     }
 
-    /// Becomes key without activating Slots, and only while a surface needs keys.
-    func makeKey(on screen: NSScreen?) {
+    /// Becomes key without activating Slots, and only while a surface needs keys. A replaced
+    /// owner's call does nothing.
+    func makeKey(on screen: NSScreen?, owner: Owner) {
+        guard ownership.isCurrent(owner) else { return }
         surface(on: screen)?.panel.makeKey()
     }
 

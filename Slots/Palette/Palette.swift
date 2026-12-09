@@ -1,0 +1,424 @@
+import AppKit
+import Carbon.HIToolbox
+import Observation
+import SlotsKit
+import SwiftUI
+
+/// The palette: the glass panel that browses the Slots' Shots and shows one large enough to
+/// check before it is copied (spec 24, Palette).
+///
+/// It is a stage surface like the Preview and the editor: one panel on one screen, the owner of
+/// the keys while it is up, and gone when another surface takes the stage. It opens with no text
+/// focus, so `1`–`5` and `↑↓` work at once (spec 24, story 92).
+///
+/// The panel's own rules — where it sits, the stack's geometry, what one scroll does — are in
+/// `PaletteLayout`, and are checked without AppKit. This type is the part that needs the store,
+/// the stage, and the pointer.
+@MainActor
+@Observable
+final class Palette {
+    /// How big the stack's cards and the large view are loaded, in pixels: the card is 172 pt
+    /// wide, and the large view 428 pt, at 2× and a little over.
+    private static let thumbnailPixels = 400
+    private static let largePixels = 1200
+    /// How often the pointer is read: the panel takes the mouse over itself, and the card under
+    /// the pointer comes forward.
+    private static let tick: TimeInterval = 1 / 30
+
+    /// What the palette shows, which is the Current Slot: viewing a Slot makes it current
+    /// (spec 24, story 86), so the two are one value and the Menu bar icon follows.
+    var currentSlot: Int { store.library.currentSlot }
+
+    /// The viewed Slot's Shots, in order.
+    var shots: [Shot.ID] { store.library.slots[currentSlot - 1].shots }
+
+    private(set) var isOpen = false
+    /// The screen the panel draws on: the pointer's for the Hotkey, the clicked menu bar's for a
+    /// click.
+    private(set) var screen: NSScreen?
+    /// The Shot the large view shows, while one is chosen; nil until then, and whenever the
+    /// viewed Slot has no Shots.
+    private(set) var selected: Shot.ID?
+    /// The stack's cards, by Shot.
+    private(set) var thumbnails: [Shot.ID: CGImage] = [:]
+    /// The large view's image, from the Shot's flattened one.
+    private(set) var image: CGImage?
+    /// The card the pointer is over, as a distance from the selection. Hover is read against
+    /// the resting stack, so it never chases a card it just brought forward.
+    private(set) var hovered: Int?
+    /// The panel's frame in the stage's coordinates: the screen's top-left corner is (0, 0) and
+    /// y grows down.
+    private(set) var panelFrame: CGRect = .zero
+
+    private let store: Store
+    private let stage: Stage
+    private let hotkeys: Hotkeys
+    /// The Menu bar icon's rect in AppKit's screen space. A click there is Slots' own — the icon
+    /// toggles the palette — so it is not the outside click that closes it (spec 24, story 82).
+    var menuBarIconFrame: (() -> CGRect?)?
+    /// The palette's claim on the stage. Another surface taking the stage closes it.
+    private let owner = Stage.Owner()
+    private var timer: Timer?
+    /// Whether the stage is taking clicks for the panel, which is only while the pointer is over
+    /// it: everywhere else the click reaches the app underneath (ADR 0006).
+    private var takesMouse = false
+    private var scrolling = PaletteScrolling()
+    private var clickMonitor: Any?
+    private var scrollMonitor: Any?
+    /// Which large-view load is the newest: one that arrives after a newer one is dropped.
+    private var loadGeneration = 0
+    /// Which watch for Shots filed while the panel is open is the current one.
+    private var shotsGeneration = 0
+
+    init(store: Store, stage: Stage, hotkeys: Hotkeys = .shared) {
+        self.store = store
+        self.stage = stage
+        self.hotkeys = hotkeys
+        owner.onEvicted = { [weak self] in self?.evicted() }
+    }
+
+    // MARK: - What the panel draws
+
+    /// A Slot's name, or "Slot N" for one never renamed.
+    func slotLabel(_ slotNumber: Int) -> String {
+        store.library.slots[slotNumber - 1].name ?? "Slot \(slotNumber)"
+    }
+
+    /// The Shot the large view shows: the chosen one while it is still in the viewed Slot, and
+    /// the Slot's first otherwise, so a Slot change or a new capture always leaves a Shot chosen.
+    var selectedShot: Shot.ID? {
+        let shots = shots
+        guard let selected, shots.contains(selected) else { return shots.first }
+        return selected
+    }
+
+    /// How far the selected Shot is from the start of the Slot.
+    var selectedIndex: Int {
+        let shots = shots
+        guard let id = selectedShot, let index = shots.firstIndex(of: id) else { return 0 }
+        return index
+    }
+
+    /// The Shot the large view is showing, for its Comment.
+    var shot: Shot? {
+        selectedShot.flatMap { store.shots[$0] }
+    }
+
+    /// The Capture Hotkey as the recorder prints it, which the empty Slot names.
+    var captureBinding: String { hotkeys.settings.capture.display }
+
+    /// The stack's cards for the current selection: the geometry every card is placed by.
+    var stack: PaletteStack { PaletteStack() }
+
+    // MARK: - Opening and closing
+
+    /// The Hotkey's and the Menu bar icon's one entry point: it opens the palette, and a second
+    /// press closes it (spec 24, story 82).
+    func toggle(on screen: NSScreen?) {
+        if isOpen {
+            close()
+        } else {
+            open(on: screen)
+        }
+    }
+
+    /// Opens the panel on `screen`, centred on what the menu bar and the Dock leave visible.
+    ///
+    /// A capture or an editor still on the stage is evicted by taking it, which is how a running
+    /// capture ends first and the editor acts as Done (spec 24, story 103).
+    func open(on screen: NSScreen?) {
+        guard !isOpen, let screen = screen ?? NSScreen.main else { return }
+        isOpen = true
+        self.screen = screen
+        panelFrame = PaletteLayout.panelFrame(on: PaletteScreen(screen))
+        selected = nil
+        hovered = nil
+        scrolling = PaletteScrolling()
+        stage.present(owner, on: screen, keyHandler: { [weak self] event in
+            self?.handleKey(event) ?? false
+        }, content: { [weak self] screen in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(PaletteView(palette: self, screen: screen))
+        })
+        stage.makeKey(on: screen, owner: owner)
+        startPolling()
+        startMonitors()
+        loadImages()
+        trackShots()
+    }
+
+    /// `Esc` and a click outside: the panel goes and the keys go back to the app in front.
+    func close() {
+        guard isOpen else { return }
+        reset()
+        stage.clear(owner)
+    }
+
+    /// Another surface took the stage — the editor the palette does not open beside — so the
+    /// palette ends without emptying what replaced it.
+    private func evicted() {
+        reset()
+    }
+
+    /// Puts the palette back to closed, with no timer, monitor, or pointer state left running.
+    private func reset() {
+        isOpen = false
+        stopPolling()
+        stopMonitors()
+        takesMouse = false
+        selected = nil
+        hovered = nil
+        thumbnails = [:]
+        image = nil
+        scrolling = PaletteScrolling()
+        loadGeneration += 1
+        shotsGeneration += 1
+    }
+
+    // MARK: - The keys
+
+    /// The panel's keys. Anything it does not use goes where it would have gone, so the
+    /// palette's own actions can arrive with app-palette-actions.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        // An arrow key reports itself with `.function` and `.numericPad` held, so only the
+        // modifiers that change what a key means are read.
+        let flags = event.modifierFlags.intersection([.command, .option, .control])
+        if event.keyCode == UInt16(kVK_Escape) {
+            close()
+            return true
+        }
+        // A key with a command, control, or option held is not one of these: the palette's own
+        // actions arrive with app-palette-actions.
+        guard flags.isEmpty else { return false }
+        if let character = event.charactersIgnoringModifiers, let number = Int(character),
+           (1...Library.slotCount).contains(number) {
+            viewSlot(number)
+            return true
+        }
+        switch Int(event.keyCode) {
+        case kVK_UpArrow:
+            step(-1)
+            return true
+        case kVK_DownArrow:
+            step(1)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// `1`–`5`, and a click on a Slot's chip: the Slot is viewed, which makes it current.
+    func viewSlot(_ slotNumber: Int) {
+        guard (1...Library.slotCount).contains(slotNumber), slotNumber != currentSlot else { return }
+        selected = nil
+        hovered = nil
+        scrolling = PaletteScrolling()
+        Task {
+            await store.viewSlot(slotNumber)
+            selected = nil
+            loadImages()
+        }
+    }
+
+    /// A click on a card in the stack: a single click selects, and nothing else (spec 24,
+    /// story 93).
+    func selectCard(at distance: Int) {
+        select(at: selectedIndex + distance)
+    }
+
+    /// Moves the selection one Shot towards the start or the end of the Slot, and stops at the
+    /// ends.
+    private func step(_ delta: Int) {
+        select(at: selectedIndex + delta)
+    }
+
+    private func select(at index: Int) {
+        let shots = shots
+        guard shots.indices.contains(index) else { return }
+        selected = shots[index]
+        // The next tick reads the pointer again; until then no card is brought forward.
+        hovered = nil
+        loadImages()
+    }
+
+    // MARK: - The pointer
+
+    private func startPolling() {
+        stopPolling()
+        let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
+            // The run loop runs this on the main thread, which is where the poll belongs.
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        // Common modes, so the poll keeps reading while a scroll is being tracked.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopPolling() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Hands the mouse to the panel, or back to the app underneath, and reads which card the
+    /// pointer is over.
+    private func tick() {
+        guard isOpen, let screen else { return }
+        let point = Self.stagePoint(NSEvent.mouseLocation, on: screen)
+        let isInside = panelFrame.contains(point)
+        if isInside != takesMouse {
+            takesMouse = isInside
+            stage.takeMouse(isInside, on: screen, owner: owner)
+        }
+        let hovered = isInside ? hoverDistance(at: point) : nil
+        // Only a change is worth a redraw: the poll runs thirty times a second.
+        if hovered != self.hovered { self.hovered = hovered }
+    }
+
+    /// The card a point in the stage's coordinates is over, as a distance from the selection.
+    private func hoverDistance(at stagePoint: CGPoint) -> Int? {
+        let point = CGPoint(x: stagePoint.x - panelFrame.minX, y: stagePoint.y - panelFrame.minY)
+        let index = selectedIndex
+        return stack.distance(at: point, above: index, below: shots.count - index - 1)
+    }
+
+    /// A point in AppKit's screen space, in the stage's coordinates.
+    private static func stagePoint(_ point: CGPoint, on screen: NSScreen) -> CGPoint {
+        CGPoint(x: point.x - screen.frame.minX, y: screen.frame.maxY - point.y)
+    }
+
+    /// The panel's frame in AppKit's screen space, which is where a click is read.
+    private var panelScreenFrame: CGRect {
+        guard let screen else { return .zero }
+        return CGRect(
+            x: screen.frame.minX + panelFrame.minX,
+            y: screen.frame.maxY - panelFrame.maxY,
+            width: panelFrame.width,
+            height: panelFrame.height
+        )
+    }
+
+    private func startMonitors() {
+        // The panel takes the mouse only over itself, so a click outside is another app's: it is
+        // seen through a global monitor, which needs no permission for mouse events. The one
+        // click of Slots' own that reaches it is on the Menu bar icon, whose own action toggles
+        // the palette, so it is left to that action (spec 24, story 82).
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let closes = PaletteLayout.clickCloses(
+                    at: NSEvent.mouseLocation,
+                    panel: self.panelScreenFrame,
+                    icon: self.menuBarIconFrame?()
+                )
+                if closes { self.close() }
+            }
+        }
+        // Scrolling over the stack moves the selection. The panel is the window under the
+        // pointer, so its scroll arrives here first and is swallowed when the stack uses it.
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self else { return event }
+            let handled = MainActor.assumeIsolated { self.handleScroll(event) }
+            return handled ? nil : event
+        }
+    }
+
+    private func stopMonitors() {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        clickMonitor = nil
+        scrollMonitor = nil
+    }
+
+    /// One wheel notch, or 24 pt of trackpad travel, moves the selection one Shot
+    /// (spec 24, story 89). The scroll is the stack's only while the pointer is over its column.
+    private func handleScroll(_ event: NSEvent) -> Bool {
+        guard isOpen, let screen else { return false }
+        let point = Self.stagePoint(NSEvent.mouseLocation, on: screen)
+        let local = CGPoint(x: point.x - panelFrame.minX, y: point.y - panelFrame.minY)
+        guard PaletteLayout.stackFrame.contains(local) else { return false }
+        let steps = scrolling.selectionSteps(
+            deltaY: event.scrollingDeltaY,
+            precise: event.hasPreciseScrollingDeltas
+        )
+        if steps != 0 { step(steps) }
+        // The travel is the stack's even while it has not added up to a step yet, so it is not
+        // left to scroll what is underneath.
+        return true
+    }
+
+    // MARK: - Images
+
+    /// Loads the images for a Shot filed after the panel opened: an evicted Preview or editor
+    /// files its Shot once the palette has the stage, which is after `loadImages()` already ran
+    /// (spec 24, story 103).
+    private func trackShots() {
+        shotsGeneration += 1
+        observeShots(generation: shotsGeneration)
+    }
+
+    private func observeShots(generation: Int) {
+        withObservationTracking {
+            _ = shots
+        } onChange: { [weak self] in
+            // Fires before the write lands; re-reading on the next main-actor turn sees it.
+            Task { @MainActor in
+                guard let self, self.isOpen, generation == self.shotsGeneration else { return }
+                self.loadImages()
+                self.observeShots(generation: generation)
+            }
+        }
+    }
+
+    /// Loads the images the panel shows: the stack's cards, and the large view at a size worth
+    /// checking.
+    private func loadImages() {
+        let shots = shots
+        let index = selectedIndex
+        // The cards the stack draws at this selection, so the ones that just came into view
+        // load into it.
+        let visible = stack.drawOrder(above: index, below: shots.count - index - 1)
+            .compactMap { distance in
+                shots.indices.contains(index + distance) ? shots[index + distance] : nil
+            }
+        for id in visible where thumbnails[id] == nil {
+            Task {
+                do {
+                    let thumbnail = try await store.thumbnail(for: id, maxPixelSize: Self.thumbnailPixels)
+                    guard isOpen else { return }
+                    thumbnails[id] = thumbnail
+                } catch {
+                    report(error, doing: "show Shot \(id.uuidString) in the stack")
+                }
+            }
+        }
+
+        loadGeneration += 1
+        let generation = loadGeneration
+        image = nil
+        guard let id = selectedShot else { return }
+        Task {
+            do {
+                let large = try await store.thumbnail(for: id, maxPixelSize: Self.largePixels)
+                guard generation == loadGeneration, isOpen else { return }
+                image = large
+            } catch {
+                report(error, doing: "show Shot \(id.uuidString)")
+            }
+        }
+    }
+
+    /// Reported the way Capture, the Preview, and the editor report: the palette must never take
+    /// focus, so nothing it can show an alert on.
+    private func report(_ error: any Error, doing action: String) {
+        FileHandle.standardError.write(Data("Slots could not \(action): \(error)\n".utf8))
+    }
+}
+
+extension PaletteScreen {
+    /// A screen, in the shape the palette's rules read.
+    init(_ screen: NSScreen) {
+        self.init(frame: screen.frame, visible: screen.visibleFrame)
+    }
+}

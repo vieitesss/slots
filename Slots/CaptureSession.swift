@@ -120,7 +120,7 @@ final class CaptureSession {
             guard let self else { return AnyView(EmptyView()) }
             return AnyView(CaptureOverlay(screen: screen, session: self))
         })
-        stage.makeKey(on: screen(containing: NSEvent.mouseLocation))
+        stage.makeKey(on: screen(containing: NSEvent.mouseLocation), owner: owner)
         keyDisplay = screen(containing: NSEvent.mouseLocation)?.displayID
         Cursor.hide()
     }
@@ -176,7 +176,7 @@ final class CaptureSession {
                 isCentred: contentScreen.displayID == self.missingDisplay
             ))
         })
-        stage.makeKey(on: screen)
+        stage.makeKey(on: screen, owner: owner)
     }
 
     /// Not now, a click outside the panel, `Esc`, and a second trigger: the panel goes
@@ -244,7 +244,7 @@ final class CaptureSession {
         if let screen = screen(containing: point), screen.displayID != keyDisplay {
             // Keys follow the pointer: a stage on another display is not key yet.
             keyDisplay = screen.displayID
-            stage.makeKey(on: screen)
+            stage.makeKey(on: screen, owner: owner)
         }
         if isWindowMode {
             highlight(at: point)
