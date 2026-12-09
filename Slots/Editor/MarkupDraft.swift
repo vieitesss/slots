@@ -26,7 +26,8 @@ struct MarkupDraft: Equatable {
     var end: CGPoint? { path.last }
 
     /// The mark the drag draws, or nothing when it draws none: a click, a shape with no width or
-    /// no height, or a tool whose drawing is still to come (Text, Crop).
+    /// no height, or a tool that draws no mark of its own (Text types in place, and Crop is its
+    /// own mode).
     var kind: Mark.Kind? {
         switch tool {
         case .rectangle, .ellipse:

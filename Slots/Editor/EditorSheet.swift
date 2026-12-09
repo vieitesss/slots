@@ -61,6 +61,11 @@ struct EditorSheet: View {
             }
             // The Shot and its Markup, drawn the way Copy draws them.
             MarkupCanvas(editor: editor)
+            // The mark being typed in place: the canvas leaves it to this field, which draws the
+            // letters and the caret where the mark's box is (spec 24, story 53).
+            if let mark = editor.editingText {
+                MarkupTextView(editor: editor, mark: mark)
+            }
         }
     }
 
