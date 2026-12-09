@@ -1,0 +1,63 @@
+import Foundation
+
+/// The temp PNGs a Copy writes, under `<caches>/Copies/<copy id>/` (spec 371-406).
+struct CopyFiles: Sendable {
+    /// A folder nobody pasted for this long goes, on launch and on every copy.
+    static let lifetime: TimeInterval = 24 * 60 * 60
+
+    let root: URL
+
+    init(root: URL) {
+        self.root = root
+    }
+
+    var directory: URL {
+        root.appending(path: "Copies", directoryHint: .isDirectory)
+    }
+
+    /// A folder of its own for one copy's files.
+    func makeFolder() throws -> URL {
+        let folder = directory.appending(path: UUID().uuidString.lowercased(), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// Deletes every copy folder older than `lifetime`, except the ones the clipboard holds.
+    func removeOldFolders(keeping kept: Set<URL>) throws {
+        let manager = FileManager.default
+        let folders = (try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        let now = Date.now
+        for folder in folders where kept.contains(folder.standardizedFileURL) == false {
+            let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate) ?? .distantPast
+            guard now.timeIntervalSince(modified) > Self.lifetime else { continue }
+            try manager.removeItem(at: folder)
+        }
+    }
+
+    /// A file's name: the Slot's name, or "slot-N", plus the Shot's position, e.g. `login-bug-2.png`.
+    static func fileName(slotName: String?, slotNumber: Int, position: Int) -> String {
+        "\(hyphenated(slotName) ?? "slot-\(slotNumber)")-\(position).png"
+    }
+
+    /// A name as a file name: lowercase, no spaces, one hyphen between words.
+    private static func hyphenated(_ name: String?) -> String? {
+        guard let name else { return nil }
+        var cleaned = ""
+        var lastWasHyphen = false
+        for character in name.lowercased() {
+            if character.isLetter || character.isNumber {
+                cleaned.append(character)
+                lastWasHyphen = false
+            } else if !cleaned.isEmpty && !lastWasHyphen {
+                cleaned.append("-")
+                lastWasHyphen = true
+            }
+        }
+        while cleaned.hasSuffix("-") { cleaned.removeLast() }
+        return cleaned.isEmpty ? nil : cleaned
+    }
+}

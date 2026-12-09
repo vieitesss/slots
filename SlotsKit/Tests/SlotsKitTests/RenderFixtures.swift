@@ -228,6 +228,7 @@ func writeShot(
     scale: CGFloat,
     crop: CGRect? = nil,
     marks: [[String: Any]] = [],
+    comment: String = "",
     original: Data
 ) throws -> Shot.ID {
     let folder = root.appending(path: "Shots/\(id.uuidString.lowercased())", directoryHint: .isDirectory)
@@ -241,7 +242,7 @@ func writeShot(
         "original": "original.png",
         "pixelSize": [Double(pixelSize.width), Double(pixelSize.height)],
         "scale": Double(scale),
-        "comment": "",
+        "comment": comment,
     ]
     if let crop {
         shot["crop"] = jsonRect(crop)

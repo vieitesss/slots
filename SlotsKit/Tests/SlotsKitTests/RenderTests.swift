@@ -317,7 +317,9 @@ struct RenderTests {
         )
         let folder = shotFolder(root, id)
         let gate = SeamGate()
-        await FlattenedCache.shared.holdSeam { point, _ in await gate.reach(point) }
+        await FlattenedCache.shared.holdSeam(for: folder.appending(path: FlattenedCache.fileName)) {
+            point, _ in await gate.reach(point)
+        }
 
         // Loading schedules a render, held here once it has the bytes of the white capture.
         let store = try Store(root: root)
@@ -334,7 +336,7 @@ struct RenderTests {
         let copy = Task { try await store.flattenedPNG(for: id) }
         await gate.open()
         let image = try bitmap(try await copy.value)
-        await FlattenedCache.shared.holdSeam(nil)
+        await FlattenedCache.shared.holdSeam()
 
         // The capture as it is now, not the one the held render read.
         #expect(isBlue(image.pixel(x: 35, y: 25)))
@@ -354,7 +356,9 @@ struct RenderTests {
         )
         let folder = shotFolder(root, id)
         let gate = SeamGate()
-        await FlattenedCache.shared.holdSeam { point, _ in await gate.reach(point) }
+        await FlattenedCache.shared.holdSeam(for: folder.appending(path: FlattenedCache.fileName)) {
+            point, _ in await gate.reach(point)
+        }
 
         // Loading schedules a render; it holds the white capture and waits before it writes.
         let store = try Store(root: root)
@@ -374,11 +378,44 @@ struct RenderTests {
         store.reflatten(id)
         let image = try bitmap(try await store.flattenedPNG(for: id))
         await release.value
-        await FlattenedCache.shared.holdSeam(nil)
+        await FlattenedCache.shared.holdSeam()
 
         // The capture as it is now, not the one the render the refresh replaced had read.
         #expect(isBlue(image.pixel(x: 35, y: 25)))
         #expect(isRed(image.pixel(x: 6, y: 6)))
+    }
+
+    @Test func aHeldSeamHoldsNothingButTheCacheFileItWasGiven() async throws {
+        let heldRoot = try makeRoot()
+        defer { removeRoot(heldRoot) }
+        let otherRoot = try makeRoot()
+        defer { removeRoot(otherRoot) }
+
+        let held = try writeShot(
+            in: heldRoot,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+        try writeShot(
+            in: otherRoot,
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1,
+            original: try whitePNG(CGSize(width: 40, height: 30))
+        )
+
+        let file = shotFolder(heldRoot, held).appending(path: FlattenedCache.fileName)
+        let gate = SeamGate()
+        await FlattenedCache.shared.holdSeam(for: file) { point, _ in await gate.reach(point) }
+
+        // Another Store's render is no business of this hold: not held, and not reported here.
+        _ = try Store(root: otherRoot)
+        let reached = await gate.next(within: .milliseconds(500))
+        #expect(reached == nil, "another Store's render reached the held seam")
+
+        // Nothing stays held, whatever the expectation said.
+        await gate.open()
+        await FlattenedCache.shared.holdSeam()
     }
 
     @Test func aLoupeMagnifiesWhatIsUnderItsCentre() async throws {

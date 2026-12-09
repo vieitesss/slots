@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Observation
@@ -17,12 +18,32 @@ public final class Store {
         )
     }
 
+    /// `~/Library/Caches/io.github.vieitesss.Slots` unless a caches root is given.
+    public static var defaultCaches: URL {
+        URL.cachesDirectory.appending(
+            path: "io.github.vieitesss.Slots",
+            directoryHint: .isDirectory
+        )
+    }
+
+    /// Where a Store's Copies go: beside a root of its own, or the default Caches one.
+    ///
+    /// A Store given a root writes nothing outside it, so a test's copies never land in the
+    /// Caches folder the app uses.
+    static func cachesRoot(beside root: URL?) -> URL {
+        root?.appending(path: "Caches", directoryHint: .isDirectory) ?? defaultCaches
+    }
+
     public private(set) var library: Library
     /// Every Shot the library references, by id.
     public private(set) var shots: [Shot.ID: Shot]
 
     // Not private: `Store+Flattened.swift` reads `storage` to find a Shot's folder.
     @ObservationIgnored let storage: Storage
+    /// Copy's temp files, under the Caches root. Not private: `Store+Copy.swift` writes them.
+    @ObservationIgnored let copies: CopyFiles
+    /// Where a Copy lands. Not private: `Store+Copy.swift` writes it.
+    @ObservationIgnored let clipboard: ClipboardWriter
     @ObservationIgnored private let writer: FileWriter
     /// The refresh still running for a Shot, so a read waits for it instead of the render it replaced.
     /// Not private: `Store+Flattened.swift` is the only place that sets and clears it.
@@ -38,8 +59,15 @@ public final class Store {
 
     /// - Parameters:
     ///   - root: the folder holding `library.json` and `Shots/`; the default Application Support one.
+    ///   - caches: the folder Copy's temp files live in; beside a given root, or the default Caches one.
+    ///   - pasteboard: where Copy lands; a test passes a pasteboard of its own.
     ///   - debounce: how long a file waits for quiet before the background writer writes it.
-    public init(root: URL? = nil, debounce: Duration = .milliseconds(500)) throws {
+    public init(
+        root: URL? = nil,
+        caches: URL? = nil,
+        pasteboard: NSPasteboard = .general,
+        debounce: Duration = .milliseconds(500)
+    ) throws {
         let storage = Storage(root: root ?? Store.defaultRoot)
         var library: Library
         if let onDisk = try storage.loadLibrary() {
@@ -57,6 +85,8 @@ public final class Store {
         }
 
         self.storage = storage
+        self.copies = CopyFiles(root: caches ?? Store.cachesRoot(beside: root))
+        self.clipboard = ClipboardWriter(pasteboard: pasteboard)
         self.writer = FileWriter(storage: storage, delay: debounce)
         self.shots = loadedShots
         self.library = library
@@ -82,6 +112,9 @@ public final class Store {
 
         // Launch cleanup: what the index no longer references goes (spec: crash safety).
         try storage.cleanUp(referenced: Set(library.shotIDs), shots: shots)
+
+        // Copy's temp files: a day of copies goes, but never the folder the clipboard still holds.
+        try? copies.removeOldFolders(keeping: clipboard.copiedFolders())
 
         // Every Shot's `flattened.png` is brought up to date off the main actor.
         scheduleFlattenedRebuild()
@@ -283,7 +316,8 @@ public final class Store {
         deleted.removeAll()
     }
 
-    private func slotHolding(_ id: Shot.ID) -> Int? {
+    // Not private: `Store+Copy.swift` names a Shot's copy from the Slot it sits in.
+    func slotHolding(_ id: Shot.ID) -> Int? {
         library.slots.firstIndex { $0.shots.contains(id) }.map { $0 + 1 }
     }
 

@@ -28,11 +28,23 @@ actor FlattenedCache {
     }
 
     private var renders: [URL: Render] = [:]
-    private var seam: (@Sendable (Seam, URL) async -> Void)?
+    private var seam: (url: URL, hold: @Sendable (Seam, URL) async -> Void)?
 
-    /// Holds the cache at each `Seam` for a test. Nil in the app.
-    func holdSeam(_ hold: (@Sendable (Seam, URL) async -> Void)?) {
-        seam = hold
+    /// Holds the cache at each `Seam` for one cache file, so a test's hold never reaches another
+    /// Store's render. Nil in the app.
+    func holdSeam(for url: URL, _ hold: @escaping @Sendable (Seam, URL) async -> Void) {
+        seam = (url.standardizedFileURL, hold)
+    }
+
+    /// Stops holding the cache, as a test leaves its seam behind.
+    func holdSeam() {
+        seam = nil
+    }
+
+    /// The hold for this cache file, if a test asked for this one.
+    private func held(at url: URL) -> (@Sendable (Seam, URL) async -> Void)? {
+        guard let seam, seam.url == url.standardizedFileURL else { return nil }
+        return seam.hold
     }
 
     /// The Shot's cache bytes, rendering them first if the file is missing or out of date.
@@ -51,7 +63,7 @@ actor FlattenedCache {
         // Registered before the wait: a caller that arrives while the render being replaced is
         // still running has to wait for this one, which sees the change the other one could not.
         let superseded = running?.task
-        let seam = self.seam
+        let seam = held(at: url)
         let render = Render(id: UUID(), task: Task { @Sendable in
             _ = try? await superseded?.value
             return try await Self.flatten(shot, in: folder, to: url, seam: seam)
