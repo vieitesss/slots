@@ -65,9 +65,14 @@ func isBlue(_ pixel: (red: UInt8, green: UInt8, blue: UInt8)) -> Bool {
 /// A PNG the test can read back as truth, without the kit's own types.
 func bitmap(_ png: Data) throws -> Bitmap {
     guard let source = CGImageSourceCreateWithData(png as CFData, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let space = CGColorSpace(name: CGColorSpace.sRGB)
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
     else { throw FixtureError.badPNG }
+    return try bitmap(image)
+}
+
+/// An image the test can read back as truth, without the kit's own types.
+func bitmap(_ image: CGImage) throws -> Bitmap {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw FixtureError.badPNG }
 
     var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
     guard let context = CGContext(

@@ -2,7 +2,7 @@ import CoreGraphics
 
 extension Ink {
     /// The opaque colour an ink draws in, in sRGB.
-    var color: CGColor {
+    public var color: CGColor {
         let (red, green, blue) = rgb
         return CGColor(srgbRed: red, green: green, blue: blue, alpha: 1)
     }
