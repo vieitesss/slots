@@ -363,7 +363,9 @@ final class Palette {
         case kVK_Tab:
             return command ? nil : .tab
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            return command ? .leaveComment : .edit
+            if command { return .leaveComment }
+            // `⇧↩` is the Comment field's own new line, so the palette leaves it alone.
+            return flags.contains(.shift) ? nil : .edit
         case kVK_UpArrow:
             return command ? .reorder(-1) : .previous
         case kVK_DownArrow:
