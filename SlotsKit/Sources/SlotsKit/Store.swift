@@ -50,6 +50,9 @@ public final class Store {
     @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
     /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
     @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
+    /// The hand-over of each Shot edit to the background writer, so `flush()` writes what an edit
+    /// just scheduled instead of racing the hop.
+    @ObservationIgnored private var writes: [Shot.ID: Task<Void, Never>] = [:]
 
     private struct Deleted {
         var shot: Shot
@@ -179,6 +182,29 @@ public final class Store {
         shots[pending] = nil
     }
 
+    // MARK: - Editing
+
+    /// Changes one Shot in place: the editor's Markup, crop, Comment and Re-capture all land here.
+    ///
+    /// The Shot's `shot.json` reaches the disk through the background writer, and its cache is
+    /// re-rendered at once, so a Copy that follows the edit never reads the image it replaced.
+    public func updateShot(_ shot: Shot) {
+        guard shots[shot.id] != nil else { return }
+        shots[shot.id] = shot
+        // Ordered after the write an earlier edit scheduled, so a flush that follows writes this one.
+        let previous = writes[shot.id]
+        writes[shot.id] = Task { [weak self] in
+            await previous?.value
+            await self?.scheduleShotWrite(shot)
+        }
+        reflatten(shot.id)
+    }
+
+    private func scheduleShotWrite(_ shot: Shot) async {
+        let storage = storage
+        await writer.schedule(storage.shotURL(shot.id), data: { try? storage.shotJSON(shot) })
+    }
+
     // MARK: - Slots
 
     /// Moves a Shot to the end of another Slot. The Current Slot does not change,
@@ -300,13 +326,16 @@ public final class Store {
         }
     }
 
-    /// Writes everything waiting. A delete whose toast is still up stays undoable: Done and close use this.
+    /// Writes everything waiting, including an edit made in this same event. A delete whose toast
+    /// is still up stays undoable: Done, close and a session's end use this.
     public func flush() async throws {
+        await settleWrites()
         try await writer.flush()
     }
 
     /// Writes everything waiting and finalises the deletes still undoable: the app is quitting.
     public func flushForQuit() async throws {
+        await settleWrites()
         try await writer.flush()
         // A flattened render still in flight finishes before the app goes away.
         await flattenAllShots()
@@ -333,6 +362,15 @@ public final class Store {
         // The bytes are made when the write happens, never when it was scheduled, so
         // no pending write can carry a snapshot a later edit has already overtaken.
         await writer.schedule(url, data: data)
+    }
+
+    /// Waits for every edit's write to reach the background writer, so the flush that follows has it.
+    private func settleWrites() async {
+        while writes.isEmpty == false {
+            let pending = writes
+            writes.removeAll()
+            for write in pending.values { await write.value }
+        }
     }
 
     private func commit(_ next: Library) throws {

@@ -61,7 +61,11 @@ struct Storage: Sendable {
         let folder = shotDirectory(shot.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(originalPNG, to: folder.appending(path: shot.original))
-        try write(Documents.encoder.encode(Documents.ShotDocument(shot)), to: shotURL(shot.id))
+        try write(try shotJSON(shot), to: shotURL(shot.id))
+    }
+
+    func shotJSON(_ shot: Shot) throws -> Data {
+        try Documents.encoder.encode(Documents.ShotDocument(shot))
     }
 
     func deleteShot(_ id: Shot.ID) throws {
