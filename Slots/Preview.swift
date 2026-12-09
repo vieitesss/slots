@@ -52,6 +52,9 @@ final class Preview {
     private let stage: Stage
     private let hotkeys = PreviewHotkeys()
     private var timer: Timer?
+    /// Whether a copy is on its way: a second Copy waits for the first one, because
+    /// two copies of the same Shot cannot both be the one that files it.
+    private var isCopying = false
     private var remaining = Preview.duration
     private var lastTick = Date.now
     /// The file a drag-out hands to another app. Written with the card, because a drag
@@ -124,6 +127,9 @@ final class Preview {
     // MARK: - Countdown
 
     private func startTimer() {
+        // Any timer still running is replaced, never orphaned: a `Timer` scheduled on
+        // the run loop keeps ticking after `self.timer` points somewhere else.
+        pauseClock()
         let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
             // The run loop runs this on the main thread, which is where `tick` belongs.
             MainActor.assumeIsolated { self?.tick() }
@@ -211,20 +217,23 @@ final class Preview {
     /// Hover + `⌘C`, and the card's Copy button: copied so it can be pasted at once,
     /// and filed so it is still kept.
     func copyAndFile() {
-        guard let shot else { return }
+        guard let shot, !isCopying else { return }
         // The countdown holds while the copy runs, so nothing files the Shot twice.
+        isCopying = true
         pauseClock()
         Task {
             do {
                 try await store.copy(shot)
             } catch {
                 report(error, doing: "copy Shot \(shot.uuidString)")
+                isCopying = false
                 guard self.shot == shot else { return }
                 // The copy failed, so the card stays the Shot's and its countdown runs on.
                 lastTick = .now
                 startTimer()
                 return
             }
+            isCopying = false
             guard self.shot == shot else { return }
             fileNow()
         }
@@ -284,6 +293,7 @@ final class Preview {
     /// caller's business: filing, copying, discarding, or leaving it pending.
     private func dismiss() {
         stopClock()
+        isCopying = false
         shot = nil
         origin = nil
         image = nil
