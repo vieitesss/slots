@@ -63,12 +63,24 @@ final class CaptureSession {
             // was taken must not be refused: read it again before saying no.
             Task {
                 await permissions.refresh()
-                guard !permissions.screenRecording, !isCapturing, !isMissingScreenRecording else { return }
-                presentMissingScreenRecording()
+                // A capture, or the panel, may have started while the reading ran.
+                guard !isCapturing, !isMissingScreenRecording else { return }
+                if permissions.screenRecording {
+                    // Granted in System Settings since the last reading: this trigger is
+                    // the one the user meant to capture with, so capture.
+                    beginCapture()
+                } else {
+                    presentMissingScreenRecording()
+                }
             }
             return
         }
 
+        beginCapture()
+    }
+
+    /// Draws the capture surface and takes the pointer, keys, and cursor for it.
+    private func beginCapture() {
         isCapturing = true
         pointer = NSEvent.mouseLocation
         stage.present(keyHandler: { [weak self] event in
