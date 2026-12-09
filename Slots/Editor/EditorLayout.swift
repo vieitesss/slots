@@ -275,7 +275,7 @@ enum EditorLayout {
         // Copy, Discard, Done.
         var actions: [String] = []
         if items.isRecaptured {
-            actions.append(style == .full ? "Re-captured" : "Undo")
+            actions.append(style == .full ? "Undo Re-captured" : "Undo")
         }
         if !items.isNew {
             actions.append("Re-capture")

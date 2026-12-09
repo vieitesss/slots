@@ -89,10 +89,10 @@ struct ControlRow: View {
         action("Done", symbol: "checkmark") { editor.done() }
     }
 
-    /// The Undo chip's label: "Re-captured" while the row has its room, "Undo" once it shortens
-    /// (spec 24, Editor).
+    /// The Undo chip's label: "Undo Re-captured" while the row has its room, "Undo" once it
+    /// shortens, and its symbol alone at the row's last step (spec 24, Editor).
     private var undoLabel: String {
-        style == .full ? "Re-captured" : "Undo"
+        style == .full ? "Undo Re-captured" : "Undo"
     }
 
     /// One action of the row: its symbol and label, or its symbol alone at the row's last step.
