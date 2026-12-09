@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`, with an
+    /// The Menu bar icon shows the Slots mark and the Current Slot's number, with an
     /// orange dot while Screen Recording is missing. Both values are read here, before
     /// the tray glyph has any say, so a grant that comes or goes redraws the icon in every
     /// case.
