@@ -25,10 +25,24 @@ struct CommentField: View {
             .overlay(alignment: .topLeading) { placeholder }
             // The editor's key handler owns `Tab` and `Esc`, so the field follows it rather than
             // deciding for itself when it has the keys.
-            .onAppear { isFocused = editor.isCommentFocused }
+            .onAppear { takeKeysIfAsked() }
             .onChange(of: editor.isCommentFocused) { _, focused in isFocused = focused }
             .onChange(of: isFocused) { _, focused in editor.isCommentFocused = focused }
             .accessibilityLabel("Comment")
+    }
+
+    /// Takes the keys for the Comment when it opens focused, which is how the Preview's Comment
+    /// button opens the editor.
+    ///
+    /// A focus set as the field appears is dropped: the field's text view is not in the window's
+    /// responder chain yet, so the panel keeps the keys and typing goes nowhere. One set on the
+    /// next turn lands on the field, and the caret with it.
+    private func takeKeysIfAsked() {
+        guard editor.isCommentFocused else { return }
+        Task { @MainActor in
+            guard editor.isCommentFocused else { return }
+            isFocused = true
+        }
     }
 
     /// "Add a comment", shown while the Comment is empty. A Comment that is only whitespace
