@@ -35,6 +35,8 @@ final class Palette {
     private(set) var isOpen = false
     /// The screen the panel draws on: the pointer's for the Hotkey, the clicked menu bar's for a
     /// click.
+    /// Which screen the panel draws on: the pointer's for the Hotkey, the clicked menu bar's for a
+    /// click.
     private(set) var screen: NSScreen?
     /// The Shot the large view shows, while one is chosen; nil until then, and whenever the
     /// viewed Slot has no Shots.
@@ -46,13 +48,25 @@ final class Palette {
     /// The card the pointer is over, as a distance from the selection. Hover is read against
     /// the resting stack, so it never chases a card it just brought forward.
     private(set) var hovered: Int?
-    /// The panel's frame in the stage's coordinates: the screen's top-left corner is (0, 0) and
-    /// y grows down.
-    private(set) var panelFrame: CGRect = .zero
+    /// The Comment field's text for the Shot it edits, and whether it has the keys. The panel
+    /// opens with no text focus, so its single-key shortcuts work at once (spec 24, story 92).
+    private(set) var comment = ""
+    var isCommentFocused = false
+    /// Whether the key hints overlay is up (spec 24, story 101).
+    private(set) var isShowingKeyHints = false
+    /// What `↩` hands the editor.
+    var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
+
+    /// How long typing pauses before the Comment reaches the Store, the editor's own delay.
+    private static let commentWriteDelay = Duration.milliseconds(300)
 
     private let store: Store
     private let stage: Stage
     private let hotkeys: Hotkeys
+    /// The Shot the Comment field's text belongs to, which is the one the write lands on.
+    private var commentShot: Shot.ID?
+    /// The pending Comment write, which saves as the typing pauses.
+    private var commentWrite: Task<Void, Never>?
     /// The Menu bar icon's rect in AppKit's screen space. A click there is Slots' own — the icon
     /// toggles the palette — so it is not the outside click that closes it (spec 24, story 82).
     var menuBarIconFrame: (() -> CGRect?)?
@@ -99,13 +113,49 @@ final class Palette {
         return index
     }
 
-    /// The Shot the large view is showing, for its Comment.
-    var shot: Shot? {
-        selectedShot.flatMap { store.shots[$0] }
-    }
-
     /// The Capture Hotkey as the recorder prints it, which the empty Slot names.
     var captureBinding: String { hotkeys.settings.capture.display }
+
+    /// Whether the large view has a Shot to show, which decides Copy, Edit and the Comment.
+    var hasShot: Bool { selectedShot != nil }
+
+    /// The panel's frame in the stage's coordinates: the screen's top-left corner is (0, 0) and
+    /// y grows down. It follows the Hotkey banner, whose row it makes room for.
+    var panelFrame: CGRect {
+        guard let screen else { return .zero }
+        return PaletteLayout.panelFrame(on: PaletteScreen(screen), showingBanner: hasHotkeyConflict)
+    }
+
+    /// The panel's size, a row taller while the banner shows.
+    var panelSize: CGSize { PaletteLayout.size(showingBanner: hasHotkeyConflict) }
+
+    /// Whether another app holds one of the Hotkeys, which is what the banner is for: a Hotkey
+    /// that never fires must not fail silently (spec 24, story 105).
+    var hasHotkeyConflict: Bool {
+        hotkeys.capture == .inUseByAnotherApp || hotkeys.openPalette == .inUseByAnotherApp
+    }
+
+    /// What the banner says: the Hotkeys another app holds, by name and by their binding.
+    var hotkeyBanner: String {
+        var held: [String] = []
+        if hotkeys.capture == .inUseByAnotherApp {
+            held.append("Capture \(hotkeys.settings.capture.display)")
+        }
+        if hotkeys.openPalette == .inUseByAnotherApp, let binding = hotkeys.settings.openPalette {
+            held.append("Open palette \(binding.display)")
+        }
+        return "In use by another app: \(held.joined(separator: ", "))"
+    }
+
+    /// What the panel's keys turn on: whether the Comment is being typed in, and what the viewed
+    /// Slot holds.
+    var keyState: PaletteKeyState {
+        PaletteKeyState(
+            isCommentFocused: isCommentFocused,
+            hasShot: hasShot,
+            canCopySlot: store.canCopySlot(currentSlot)
+        )
+    }
 
     /// The stack's cards for the current selection: the geometry every card is placed by.
     var stack: PaletteStack { PaletteStack() }
@@ -124,15 +174,18 @@ final class Palette {
 
     /// Opens the panel on `screen`, centred on what the menu bar and the Dock leave visible.
     ///
-    /// A capture or an editor still on the stage is evicted by taking it, which is how a running
-    /// capture ends first and the editor acts as Done (spec 24, story 103).
+    /// It opens with no text focus and no hints overlay, so its single-key shortcuts work at
+    /// once (spec 24, story 92). A capture or an editor still on the stage is evicted by taking
+    /// it, which is how a running capture ends first and the editor acts as Done (spec 24,
+    /// story 103).
     func open(on screen: NSScreen?) {
         guard !isOpen, let screen = screen ?? NSScreen.main else { return }
         isOpen = true
         self.screen = screen
-        panelFrame = PaletteLayout.panelFrame(on: PaletteScreen(screen))
         selected = nil
         hovered = nil
+        isCommentFocused = false
+        isShowingKeyHints = false
         scrolling = PaletteScrolling()
         stage.present(owner, on: screen, keyHandler: { [weak self] event in
             self?.handleKey(event) ?? false
@@ -143,6 +196,7 @@ final class Palette {
         stage.makeKey(on: screen, owner: owner)
         startPolling()
         startMonitors()
+        loadComment()
         loadImages()
         trackShots()
     }
@@ -161,7 +215,15 @@ final class Palette {
     }
 
     /// Puts the palette back to closed, with no timer, monitor, or pointer state left running.
+    ///
+    /// A Comment still being typed lands first: closing the panel must not cost what was typed
+    /// (spec 24, story 91).
     private func reset() {
+        writeComment()
+        commentShot = nil
+        comment = ""
+        isCommentFocused = false
+        isShowingKeyHints = false
         isOpen = false
         stopPolling()
         stopMonitors()
@@ -177,33 +239,60 @@ final class Palette {
 
     // MARK: - The keys
 
-    /// The panel's keys. Anything it does not use goes where it would have gone, so the
-    /// palette's own actions can arrive with app-palette-actions.
+    /// The panel's keys, and what each one does given the Comment's focus and what the viewed
+    /// Slot holds: `PaletteKeyRules` owns that decision, and this reads it and acts.
     private func handleKey(_ event: NSEvent) -> Bool {
+        guard let key = Self.paletteKey(for: event) else { return false }
+        switch PaletteKeyRules.action(for: key, in: keyState) {
+        case .viewSlot(let slot): viewSlot(slot)
+        case .select(let step): self.step(step)
+        case .editShot: editShot()
+        case .copyShot: copyShot()
+        case .copySlot: copySlot()
+        case .openSettings: openSettings()
+        case .toggleKeyHints: toggleKeyHints()
+        case .close: close()
+        case .focusComment: focusComment()
+        case .leaveComment: leaveComment()
+        // The key is not the palette's: it goes where it would have gone, which is the Comment
+        // field's own while it is being typed in.
+        case .none: return false
+        }
+        return true
+    }
+
+    /// What one key press is to the palette, or nil when it is not the palette's at all.
+    ///
+    /// `⌘Z` is deliberately not here: while the Comment is being typed in it is the text view's
+    /// own undo, and the palette has no undo of its own (spec 24, Undo).
+    private static func paletteKey(for event: NSEvent) -> PaletteKey? {
         // An arrow key reports itself with `.function` and `.numericPad` held, so only the
         // modifiers that change what a key means are read.
-        let flags = event.modifierFlags.intersection([.command, .option, .control])
-        if event.keyCode == UInt16(kVK_Escape) {
-            close()
-            return true
-        }
-        // A key with a command, control, or option held is not one of these: the palette's own
-        // actions arrive with app-palette-actions.
-        guard flags.isEmpty else { return false }
-        if let character = event.charactersIgnoringModifiers, let number = Int(character),
-           (1...Library.slotCount).contains(number) {
-            viewSlot(number)
-            return true
-        }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard !flags.contains(.option), !flags.contains(.control) else { return nil }
+        let command = flags.contains(.command)
         switch Int(event.keyCode) {
+        case kVK_Escape:
+            return command ? nil : .escape
+        case kVK_Tab:
+            return command ? nil : .tab
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            return command ? .leaveComment : .edit
         case kVK_UpArrow:
-            step(-1)
-            return true
+            return command ? nil : .previous
         case kVK_DownArrow:
-            step(1)
-            return true
+            return command ? nil : .next
+        case kVK_ANSI_C:
+            return command ? (flags.contains(.shift) ? .copySlot : .copy) : nil
+        case kVK_ANSI_Comma:
+            return command ? .settings : nil
         default:
-            return false
+            guard !command else { return nil }
+            switch event.charactersIgnoringModifiers {
+            case "?": return .keyHints
+            case let characters?: return Int(characters).map(PaletteKey.slot)
+            case nil: return nil
+            }
         }
     }
 
@@ -216,6 +305,7 @@ final class Palette {
         Task {
             await store.viewSlot(slotNumber)
             selected = nil
+            loadComment()
             loadImages()
         }
     }
@@ -238,7 +328,121 @@ final class Palette {
         selected = shots[index]
         // The next tick reads the pointer again; until then no card is brought forward.
         hovered = nil
+        loadComment()
         loadImages()
+    }
+
+    // MARK: - The Shot's actions
+
+    /// `↩`, and the footer's Edit: the Shot opens in the editor, and the panel closes first so
+    /// one Shot is never in two places (spec 24, stories 93 and 103).
+    ///
+    /// The write still in flight lands before the handover, and the editor's flight starts from
+    /// the large view's rect, which is where the Shot was being looked at.
+    func editShot() {
+        guard let id = selectedShot, let screen else { return }
+        writeComment()
+        let local = PaletteLayout.largeImageFrame(showingBanner: hasHotkeyConflict)
+        let card = local.offsetBy(dx: panelFrame.minX, dy: panelFrame.minY)
+        let shot = image.map {
+            PaletteLayout.fitted(CGSize(width: $0.width, height: $0.height), in: card)
+        } ?? card
+        close()
+        onOpenEditor?(id, EditorHandover(screen: screen, card: card, shot: shot))
+    }
+
+    /// `⌘C`, and the footer's Copy: the selected Shot as the panel shows it, with the Comment
+    /// still being typed already on the Shot (spec 24, story 94).
+    func copyShot() {
+        guard let id = selectedShot else { return }
+        writeComment()
+        Task {
+            do {
+                try await store.copy(id)
+            } catch {
+                report(error, doing: "copy Shot \(id.uuidString)")
+            }
+        }
+    }
+
+    /// `⌘⇧C`: the whole viewed Slot, one file per Shot, and nothing at all from an empty one.
+    func copySlot() {
+        guard store.canCopySlot(currentSlot) else { return }
+        writeComment()
+        let slot = currentSlot
+        Task {
+            do {
+                try await store.copySlot(slot)
+            } catch {
+                report(error, doing: "copy Slot \(slot)")
+            }
+        }
+    }
+
+    /// `⌘,`, and the banner's Change…: the panel closes and Settings opens, where a Hotkey is
+    /// rebound (spec 24, stories 104–105).
+    func openSettings() {
+        close()
+        SettingsWindow.open?()
+    }
+
+    /// `?`: the key hints overlay, which lists every palette key (spec 24, story 101).
+    func toggleKeyHints() {
+        isShowingKeyHints.toggle()
+    }
+
+    // MARK: - The Comment
+
+    /// `Tab`, and a click in the field: the Comment takes the keys, and the panel's single-key
+    /// shortcuts stand down until it gives them back.
+    func focusComment() {
+        guard hasShot else { return }
+        isCommentFocused = true
+    }
+
+    /// `⌘↩`, `Tab`, and `Esc` while typing: the field keeps what was typed and the panel's keys
+    /// come back. `Esc` here leaves the field rather than closing the panel.
+    func leaveComment() {
+        writeComment()
+        isCommentFocused = false
+    }
+
+    /// The field's focus, as the field reports it: leaving it puts the writing in flight on the
+    /// Shot.
+    func setCommentFocused(_ focused: Bool) {
+        guard focused != isCommentFocused else { return }
+        isCommentFocused = focused
+        if !focused { writeComment() }
+    }
+
+    /// Sets the Comment from the field: the panel follows the text at once, and the Store a
+    /// moment after typing stops, as the editor's Comment does (spec 24, story 91).
+    func setComment(_ text: String) {
+        guard commentShot != nil, text != comment else { return }
+        comment = text
+        commentWrite?.cancel()
+        commentWrite = Task { @MainActor in
+            try? await Task.sleep(for: Self.commentWriteDelay)
+            guard !Task.isCancelled else { return }
+            writeComment()
+        }
+    }
+
+    /// Writes the Comment as it stands, so a Copy, the editor, or a close finds it on the Shot.
+    private func writeComment() {
+        commentWrite?.cancel()
+        commentWrite = nil
+        guard let id = commentShot, var shot = store.shots[id], shot.comment != comment else { return }
+        shot.comment = comment
+        store.updateShot(shot)
+    }
+
+    /// Points the field at the Shot the large view shows, with what that Shot's Comment holds. A
+    /// write still pending for the Shot it was on lands first.
+    private func loadComment() {
+        writeComment()
+        commentShot = selectedShot
+        comment = commentShot.flatMap { store.shots[$0]?.comment } ?? ""
     }
 
     // MARK: - The pointer
@@ -337,7 +541,9 @@ final class Palette {
         guard isOpen, let screen else { return false }
         let point = Self.stagePoint(NSEvent.mouseLocation, on: screen)
         let local = CGPoint(x: point.x - panelFrame.minX, y: point.y - panelFrame.minY)
-        guard PaletteLayout.stackFrame.contains(local) else { return false }
+        guard PaletteLayout.stackFrame(showingBanner: hasHotkeyConflict).contains(local) else {
+            return false
+        }
         let steps = scrolling.selectionSteps(
             deltaY: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas
@@ -365,6 +571,7 @@ final class Palette {
             // Fires before the write lands; re-reading on the next main-actor turn sees it.
             Task { @MainActor in
                 guard let self, self.isOpen, generation == self.shotsGeneration else { return }
+                self.loadComment()
                 self.loadImages()
                 self.observeShots(generation: generation)
             }

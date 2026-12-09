@@ -14,16 +14,17 @@ struct PaletteView: View {
     let screen: NSScreen
 
     /// The panel's frame in the stage's coordinates, which is also what the palette hit-tests
-    /// the pointer against.
-    private var panelFrame: CGRect {
-        PaletteLayout.panelFrame(on: PaletteScreen(screen))
-    }
+    /// the pointer against. It is the palette's own, so the two cannot disagree.
+    private var panelFrame: CGRect { palette.panelFrame }
+
+    /// Whether the Hotkey-conflict banner shows, which moves everything below it down a row.
+    private var showsBanner: Bool { palette.hasHotkeyConflict }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             panel
-                .frame(width: PaletteLayout.size.width, height: PaletteLayout.size.height)
+                .frame(width: palette.panelSize.width, height: palette.panelSize.height)
                 .position(x: panelFrame.midX, y: panelFrame.midY)
         }
         .frame(width: screen.frame.width, height: screen.frame.height)
@@ -32,14 +33,17 @@ struct PaletteView: View {
     private var panel: some View {
         ZStack(alignment: .topLeading) {
             glass
+            banner
             chips
             cards
             large
-            comment
+            commentField
+            footer
+            if palette.isShowingKeyHints { keyHints }
         }
         .frame(
-            width: PaletteLayout.size.width,
-            height: PaletteLayout.size.height,
+            width: palette.panelSize.width,
+            height: palette.panelSize.height,
             alignment: .topLeading
         )
     }
@@ -55,13 +59,37 @@ struct PaletteView: View {
             .contentShape(Rectangle())
     }
 
+    // MARK: - The Hotkey banner
+
+    /// One line above the chips while another app holds a Hotkey, naming it and offering the way
+    /// to change it (spec 24, story 105).
+    @ViewBuilder
+    private var banner: some View {
+        if showsBanner {
+            let frame = PaletteLayout.bannerFrame
+            HStack(spacing: 8) {
+                Text(palette.hotkeyBanner)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Button("Change…") { palette.openSettings() }
+                    .buttonStyle(.glass)
+                    .controlSize(.mini)
+                    .help("Change the Hotkey in Settings")
+            }
+            .frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY)
+        }
+    }
+
     // MARK: - The Slot chips
 
     /// Five chips across the top: the number, the name, and the Current Slot marked. A click
     /// views the Slot, which makes it current.
     private var chips: some View {
         ForEach(1...Library.slotCount, id: \.self) { slot in
-            let frame = PaletteLayout.chipFrame(slot)
+            let frame = PaletteLayout.chipFrame(slot, showingBanner: showsBanner)
             chip(slot)
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
@@ -150,7 +178,7 @@ struct PaletteView: View {
     /// Capture Hotkey as the recorder prints it (spec 24, story 102).
     @ViewBuilder
     private var large: some View {
-        let frame = PaletteLayout.largeImageFrame
+        let frame = PaletteLayout.largeImageFrame(showingBanner: showsBanner)
         if palette.shots.isEmpty {
             Text("No Shots yet. Press \(palette.captureBinding) to capture")
                 .font(.system(size: 13))
@@ -180,16 +208,92 @@ struct PaletteView: View {
         }
     }
 
-    /// The selected Shot's Comment, read out under it. The field that edits it, and the glass
-    /// footer under this, arrive with app-palette-actions.
-    @ViewBuilder
-    private var comment: some View {
-        let frame = PaletteLayout.commentFrame
-        Text(palette.shot?.comment ?? "")
-            .font(.system(size: PaletteLayout.commentFontSize))
-            .foregroundStyle(.secondary)
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-            .clipped()
+    // MARK: - The footer
+
+    /// The actions the Shot is for, with their keys in secondary monospaced text after the label,
+    /// and the way to the hints (spec 24, stories 95 and 101).
+    private var footer: some View {
+        let frame = PaletteLayout.footerFrame(showingBanner: showsBanner)
+        return HStack(spacing: 8) {
+            action("Copy", shortcut: "⌘C", enabled: palette.hasShot) { palette.copyShot() }
+            action("Edit", shortcut: "↩", enabled: palette.hasShot) { palette.editShot() }
+            Spacer(minLength: 12)
+            Button { palette.toggleKeyHints() } label: {
+                Text("? keys")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Show every palette key")
+        }
+        .frame(width: frame.width, height: frame.height, alignment: .leading)
+        .position(x: frame.midX, y: frame.midY)
+    }
+
+    /// One glass footer button: the label, then its shortcut in secondary monospaced text.
+    private func action(
+        _ label: String,
+        shortcut: String,
+        enabled: Bool,
+        perform: @escaping () -> Void
+    ) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 5) {
+                Text(label)
+                Text(shortcut)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12))
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .disabled(!enabled)
+    }
+
+    // MARK: - The key hints
+
+    /// Every palette key, over the panel, while `?` is on (spec 24, story 101).
+    private var keyHints: some View {
+        let size = palette.panelSize
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Keys")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("? again to close")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(PaletteKeyRules.hints, id: \.keys) { hint in
+                HStack(spacing: 10) {
+                    Text(hint.keys)
+                        .font(.system(size: 11, design: .monospaced))
+                        .frame(width: 64, alignment: .leading)
+                    Text(hint.action)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(PaletteLayout.padding)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: PaletteLayout.cornerRadius, style: .continuous)
+                .fill(.regularMaterial)
+        }
+        // The overlay is the panel for now: a click on it belongs to it, not to what it covers.
+        .contentShape(Rectangle())
+        .position(x: size.width / 2, y: size.height / 2)
+    }
+
+    /// The selected Shot's Comment, in the field under it. The panel's key handler decides when
+    /// the field has the keys, so the field itself only follows the palette's focus.
+    private var commentField: some View {
+        let frame = PaletteLayout.commentFrame(showingBanner: showsBanner)
+        return PaletteCommentField(palette: palette)
+            .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)
     }
 }

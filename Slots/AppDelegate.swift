@@ -63,6 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.start()
         self.hotkeys = hotkeys
         palette = Palette(store: store, stage: stage, hotkeys: hotkeys)
+        // `↩` in the palette opens the Shot in the editor, which flies in from the large view.
+        palette?.onOpenEditor = { [weak self] shot, handover in
+            self?.openEditor(shot, from: handover)
+        }
         // A click on the icon is Slots' own: the palette reads the icon's rect so that click
         // toggles it rather than counting as an outside click that closes it.
         palette?.menuBarIconFrame = { [weak self] in self?.iconButtonFrame }

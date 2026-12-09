@@ -29,10 +29,16 @@ struct PaletteScreen: Equatable {
 /// measure themselves.
 enum PaletteLayout {
     /// The panel's size, and the corners and padding of its glass.
-    static let size = CGSize(width: 672, height: 518)
+    ///
+    /// The Height is the panel with no Hotkey-conflict banner; `size(showingBanner:)` adds the
+    /// banner's row above the chips (spec 24, story 105).
+    static var size: CGSize { size(showingBanner: false) }
     static let cornerRadius: CGFloat = 20
     static let padding: CGFloat = 16
     static let spacing: CGFloat = 12
+
+    /// The one-line Hotkey-conflict banner above the chips, and its room.
+    static let bannerHeight: CGFloat = 24
 
     /// The chips row: one chip per Slot, side by side, with the gap between them.
     static let chipsHeight: CGFloat = 26
@@ -41,8 +47,7 @@ enum PaletteLayout {
     /// The band the stack and the large view share.
     static let bodyHeight: CGFloat = 400
 
-    /// The footer's room. The palette's actions arrive with app-palette-actions; until then the
-    /// row is here so the panel does not change size when they land.
+    /// The footer's room: the Copy and Edit buttons and the key hints.
     static let footerHeight: CGFloat = 36
 
     /// The stack's column on the left, and the large view's on the right.
@@ -59,74 +64,123 @@ enum PaletteLayout {
     static let commentHeight: CGFloat = 84
     static let commentFontSize: CGFloat = 13
 
+    /// The panel's size, given whether the Hotkey-conflict banner shows: the banner's row and the
+    /// gap under it are the panel's own, so the parts below it keep their places.
+    static func size(showingBanner banner: Bool) -> CGSize {
+        CGSize(
+            width: 672,
+            height: 518 + (banner ? bannerHeight + spacing : 0)
+        )
+    }
+
+    /// Where everything below the top edge starts: under the banner's row when it shows.
+    private static func topEdge(showingBanner banner: Bool) -> CGFloat {
+        padding + (banner ? bannerHeight + spacing : 0)
+    }
+
+    /// The banner's row, above the chips, while another app holds a Hotkey.
+    static var bannerFrame: CGRect {
+        CGRect(
+            x: padding,
+            y: padding,
+            width: size.width - padding * 2,
+            height: bannerHeight
+        )
+    }
+
     /// The chips, which take the panel's full width.
-    static var chipsFrame: CGRect {
-        CGRect(x: padding, y: padding, width: size.width - padding * 2, height: chipsHeight)
+    static func chipsFrame(showingBanner banner: Bool = false) -> CGRect {
+        CGRect(
+            x: padding,
+            y: topEdge(showingBanner: banner),
+            width: size.width - padding * 2,
+            height: chipsHeight
+        )
     }
 
     /// Where one Slot's chip sits, its number from 1.
-    static func chipFrame(_ slotNumber: Int) -> CGRect {
-        let width = (chipsFrame.width - chipSpacing * CGFloat(Library.slotCount - 1))
+    static func chipFrame(_ slotNumber: Int, showingBanner banner: Bool = false) -> CGRect {
+        let chips = chipsFrame(showingBanner: banner)
+        let width = (chips.width - chipSpacing * CGFloat(Library.slotCount - 1))
             / CGFloat(Library.slotCount)
-        let x = chipsFrame.minX + CGFloat(slotNumber - 1) * (width + chipSpacing)
-        return CGRect(x: x, y: chipsFrame.minY, width: width, height: chipsHeight)
+        let x = chips.minX + CGFloat(slotNumber - 1) * (width + chipSpacing)
+        return CGRect(x: x, y: chips.minY, width: width, height: chipsHeight)
     }
 
     /// The band the stack and the large view share.
-    static var bodyFrame: CGRect {
+    static func bodyFrame(showingBanner banner: Bool = false) -> CGRect {
         CGRect(
             x: padding,
-            y: chipsFrame.maxY + spacing,
+            y: chipsFrame(showingBanner: banner).maxY + spacing,
             width: size.width - padding * 2,
             height: bodyHeight
         )
     }
 
     /// The stack's column, which is also the part of the screen that scrolls the selection.
-    static var stackFrame: CGRect {
-        CGRect(x: bodyFrame.minX, y: bodyFrame.minY, width: stackWidth, height: bodyHeight)
+    static func stackFrame(showingBanner banner: Bool = false) -> CGRect {
+        let body = bodyFrame(showingBanner: banner)
+        return CGRect(x: body.minX, y: body.minY, width: stackWidth, height: bodyHeight)
     }
 
     /// Where the selected Shot's card is centred: the middle of the stack's column, which is
     /// where every other card is scaled down from.
-    static var stackCentre: CGPoint {
-        CGPoint(x: stackFrame.midX, y: stackFrame.midY)
+    static func stackCentre(showingBanner banner: Bool = false) -> CGPoint {
+        let stack = stackFrame(showingBanner: banner)
+        return CGPoint(x: stack.midX, y: stack.midY)
     }
 
     /// The large view's image area.
-    static var largeImageFrame: CGRect {
+    static func largeImageFrame(showingBanner banner: Bool = false) -> CGRect {
         CGRect(
-            x: stackFrame.maxX + columnGap,
-            y: bodyFrame.minY,
+            x: stackFrame(showingBanner: banner).maxX + columnGap,
+            y: bodyFrame(showingBanner: banner).minY,
             width: largeWidth,
             height: largeImageHeight
         )
     }
 
+    /// Where an image of `imageSize` draws when it is fitted whole inside `rect`: the large view's
+    /// image, and the rect the editor's handover flies from (spec 24, story 93).
+    static func fitted(_ imageSize: CGSize, in rect: CGRect) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0 else { return rect }
+        let scale = min(rect.width / imageSize.width, rect.height / imageSize.height)
+        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        return CGRect(
+            x: rect.midX - size.width / 2,
+            y: rect.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
     /// The Comment's area under the large view.
-    static var commentFrame: CGRect {
-        CGRect(
-            x: largeImageFrame.minX,
-            y: largeImageFrame.maxY + spacing,
+    static func commentFrame(showingBanner banner: Bool = false) -> CGRect {
+        let large = largeImageFrame(showingBanner: banner)
+        return CGRect(
+            x: large.minX,
+            y: large.maxY + spacing,
             width: largeWidth,
             height: commentHeight
         )
     }
 
-    /// The footer row, which the palette's actions fill later.
-    static var footerFrame: CGRect {
-        CGRect(
-            x: bodyFrame.minX,
-            y: bodyFrame.maxY + spacing,
-            width: bodyFrame.width,
+    /// The footer row: the Copy and Edit buttons, and the key hints.
+    static func footerFrame(showingBanner banner: Bool = false) -> CGRect {
+        let body = bodyFrame(showingBanner: banner)
+        return CGRect(
+            x: body.minX,
+            y: body.maxY + spacing,
+            width: body.width,
             height: footerHeight
         )
     }
 
     /// Where the panel sits on a screen: centred on the part the menu bar and the Dock leave
     /// visible, in the stage's coordinates (the screen's top-left corner is (0, 0), y down).
-    static func panelFrame(on screen: PaletteScreen) -> CGRect {
-        CGRect(
+    static func panelFrame(on screen: PaletteScreen, showingBanner banner: Bool = false) -> CGRect {
+        let size = size(showingBanner: banner)
+        return CGRect(
             x: screen.visible.minX - screen.frame.minX
                 + ((screen.visible.width - size.width) / 2).rounded(),
             y: screen.topInset + ((screen.visible.height - size.height) / 2).rounded(),
@@ -184,7 +238,7 @@ struct PaletteStack: Equatable {
     /// The selected card's size.
     var card = PaletteLayout.cardSize
     /// Where the selected card is centred, in the panel's coordinates.
-    var centre = PaletteLayout.stackCentre
+    var centre = PaletteLayout.stackCentre()
 
     /// The size of a card `distance` steps away, in either direction.
     func size(at distance: Int) -> CGSize {
