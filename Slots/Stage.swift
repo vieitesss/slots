@@ -28,6 +28,16 @@ final class Stage {
             if event.type == .keyDown, keyHandler?(event) == true { return }
             super.sendEvent(event)
         }
+
+        /// A `⌘`-key event is a key equivalent, which AppKit offers to the window before it
+        /// reaches `sendEvent`: the Edit menu's Undo and, behind it, a text field's own undo
+        /// would otherwise run ahead of the surface's keys. The surface gets the first look, so
+        /// `⌘Z` in the Comment is the session's one stack (spec 24, Undo) and the field's undo
+        /// never gets it; every key the surface declines goes where it would have gone.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if event.type == .keyDown, keyHandler?(event) == true { return true }
+            return super.performKeyEquivalent(with: event)
+        }
     }
 
     private final class Surface {
