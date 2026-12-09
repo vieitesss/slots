@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let preview = Preview(store: store, stage: stage)
         // A filed Shot flies into the Menu bar icon, which is the status item.
         preview.iconFrame = { [weak self] in self?.iconFrame }
+        // Done collapses the welcome card into the same icon.
+        WelcomeWindow.iconFrame = { [weak self] in self?.iconFrame }
         preview.onFiling = { [weak self] in self?.showTrayGlyph() }
         // A click on the Preview's image hands the Shot to the editor, starting from where
         // the card and its Shot are.
@@ -66,6 +68,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { _ in
             Task { @MainActor in await Permissions.shared.refresh() }
+        }
+
+        // A launch without the welcome flag shows the card, which is also what a "Quit &
+        // Reopen" during setup runs into. Deferred one turn so the SwiftUI scenes have
+        // their openers.
+        Task { @MainActor in
+            guard !WelcomeState.isFinished else { return }
+            WelcomeWindow.open()
         }
     }
 
