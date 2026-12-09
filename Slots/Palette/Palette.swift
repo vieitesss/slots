@@ -54,11 +54,22 @@ final class Palette {
     var isCommentFocused = false
     /// Whether the key hints overlay is up (spec 24, story 101).
     private(set) var isShowingKeyHints = false
+    /// The Shot a delete left undoable, while its toast is up. Its folder stays until the toast
+    /// ends, a new delete replaces it, or the panel closes (spec 24, stories 98 and Undo).
+    private(set) var deletedForUndo: Shot.ID?
+    /// The Slot whose chip holds the rename field, and what is being typed into it (spec 24,
+    /// story 99). The name is `nil` for the default "Slot N", so an empty draft saves that.
+    private(set) var renamingSlot: Int?
+    private(set) var renameDraft = ""
+    /// The Slot whose Clear Slot confirmation is up (spec 24, story 100).
+    private(set) var clearingSlot: Int?
     /// What `↩` hands the editor.
     var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
 
     /// How long typing pauses before the Comment reaches the Store, the editor's own delay.
     private static let commentWriteDelay = Duration.milliseconds(300)
+    /// How long the toast holds a deleted Shot before its folder goes.
+    private static let deleteUndoWindow = Duration.seconds(5)
 
     private let store: Store
     private let stage: Stage
@@ -67,6 +78,8 @@ final class Palette {
     private var commentShot: Shot.ID?
     /// The pending Comment write, which saves as the typing pauses.
     private var commentWrite: Task<Void, Never>?
+    /// The toast's countdown, which finalises the delete it holds when it runs out.
+    private var deleteUndoTimer: Task<Void, Never>?
     /// The Menu bar icon's rect in AppKit's screen space. A click there is Slots' own — the icon
     /// toggles the palette — so it is not the outside click that closes it (spec 24, story 82).
     var menuBarIconFrame: (() -> CGRect?)?
@@ -96,6 +109,25 @@ final class Palette {
     /// A Slot's name, or "Slot N" for one never renamed.
     func slotLabel(_ slotNumber: Int) -> String {
         store.library.slots[slotNumber - 1].name ?? "Slot \(slotNumber)"
+    }
+
+    /// How many Shots a Slot holds, which is what Clear Slot names and what switches it on.
+    func shotCount(in slotNumber: Int) -> Int {
+        store.library.slots[slotNumber - 1].shots.count
+    }
+
+    /// Whether a chip holds the rename field.
+    var isRenaming: Bool { renamingSlot != nil }
+
+    /// Whether Clear Slot is waiting for its answer.
+    var isConfirmingClear: Bool { clearingSlot != nil }
+
+    /// What the Clear Slot confirmation asks, naming the count and the Slot (spec 24, story 100).
+    /// An unnamed Slot is named the way its chip names it, "Slot N".
+    var clearSlotQuestion: String {
+        let slot = clearingSlot ?? currentSlot
+        let count = shotCount(in: slot)
+        return "Clear \(count) Shot\(count == 1 ? "" : "s") from '\(slotLabel(slot))'?"
     }
 
     /// The Shot the large view shows: the chosen one while it is still in the viewed Slot, and
@@ -147,13 +179,16 @@ final class Palette {
         return "In use by another app: \(held.joined(separator: ", "))"
     }
 
-    /// What the panel's keys turn on: whether the Comment is being typed in, and what the viewed
-    /// Slot holds.
+    /// What the panel's keys turn on: whether the Comment is being typed in, whether a chip holds
+    /// the rename field or the confirmation is up, and what the viewed Slot holds.
     var keyState: PaletteKeyState {
         PaletteKeyState(
             isCommentFocused: isCommentFocused,
+            isRenaming: isRenaming,
+            isConfirmingClear: isConfirmingClear,
             hasShot: hasShot,
-            canCopySlot: store.canCopySlot(currentSlot)
+            canCopySlot: store.canCopySlot(currentSlot),
+            canUndoDelete: deletedForUndo != nil
         )
     }
 
@@ -187,6 +222,8 @@ final class Palette {
         hovered = nil
         isCommentFocused = false
         isShowingKeyHints = false
+        renamingSlot = nil
+        clearingSlot = nil
         scrolling = PaletteScrolling()
         stage.present(owner, on: screen, keyHandler: { [weak self] event in
             self?.handleKey(event) ?? false
@@ -218,13 +255,18 @@ final class Palette {
     /// Puts the palette back to closed, with no timer, monitor, or pointer state left running.
     ///
     /// A Comment still being typed lands first: closing the panel must not cost what was typed
-    /// (spec 24, story 91).
+    /// (spec 24, story 91). The delete the toast was still holding is finalised here: closing the
+    /// panel is the end of its undo (spec 24, Undo).
     private func reset() {
         writeComment()
+        finalizeDeleteUndo()
         commentShot = nil
         comment = ""
         isCommentFocused = false
         isShowingKeyHints = false
+        renamingSlot = nil
+        renameDraft = ""
+        clearingSlot = nil
         isOpen = false
         stopPolling()
         stopMonitors()
@@ -247,6 +289,14 @@ final class Palette {
         switch PaletteKeyRules.action(for: key, in: keyState) {
         case .viewSlot(let slot): viewSlot(slot)
         case .select(let step): self.step(step)
+        case .reorderShot(let step): reorderSelected(by: step)
+        case .deleteShot: deleteSelectedShot()
+        case .undoDelete: undoDelete()
+        case .startRename: renameViewedSlot()
+        case .saveRename: commitRename()
+        case .cancelRename: cancelRename()
+        case .confirmClearSlot: confirmClearSlot()
+        case .cancelClearSlot: cancelClearSlot()
         case .editShot: editShot()
         case .copyShot: copyShot()
         case .copySlot: copySlot()
@@ -264,8 +314,9 @@ final class Palette {
 
     /// What one key press is to the palette, or nil when it is not the palette's at all.
     ///
-    /// `⌘Z` is deliberately not here: while the Comment is being typed in it is the text view's
-    /// own undo, and the palette has no undo of its own (spec 24, Undo).
+    /// `⌘Z` is the palette's own while nothing is being typed in: it brings back the Shot the
+    /// toast holds (spec 24, story 98). While the Comment or a name is being typed in, the
+    /// palette hands it on, and it is the field's undo, which is what `PaletteKeyRules` decides.
     private static func paletteKey(for event: NSEvent) -> PaletteKey? {
         // An arrow key reports itself with `.function` and `.numericPad` held, so only the
         // modifiers that change what a key means are read.
@@ -280,9 +331,15 @@ final class Palette {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             return command ? .leaveComment : .edit
         case kVK_UpArrow:
-            return command ? nil : .previous
+            return command ? .reorder(-1) : .previous
         case kVK_DownArrow:
-            return command ? nil : .next
+            return command ? .reorder(1) : .next
+        case kVK_Delete, kVK_ForwardDelete:
+            return command ? nil : .delete
+        case kVK_ANSI_Z:
+            return command ? .undo : nil
+        case kVK_ANSI_R:
+            return command ? .rename : nil
         case kVK_ANSI_C:
             return command ? (flags.contains(.shift) ? .copySlot : .copy) : nil
         case kVK_ANSI_Comma:
@@ -340,6 +397,158 @@ final class Palette {
         loadImages()
     }
 
+    // MARK: - Slot management
+
+    /// `⌘↑` and `⌘↓`: the selected Shot moves one place within its Slot, and the selection goes
+    /// with it, because it is the Shot that is chosen and not its position (spec 24, story 96).
+    private func reorderSelected(by step: Int) {
+        guard let id = selectedShot else { return }
+        Task { await store.reorderShot(id, by: step) }
+    }
+
+    /// `⌫`: the selected Shot goes with no dialog, and the toast holds it (spec 24, story 98).
+    private func deleteSelectedShot() {
+        guard let id = selectedShot else { return }
+        deleteShot(id)
+    }
+
+    /// Deletes one Shot, from `⌫` or its right-click menu. The Shot that takes its place is
+    /// selected, so the stack stays where the eye is; the toast holds the folder.
+    func deleteShot(_ id: Shot.ID) {
+        let wasSelected = selectedShot == id
+        let index = shots.firstIndex(of: id) ?? 0
+        writeComment()
+        do {
+            try store.deleteShot(id)
+        } catch {
+            report(error, doing: "delete Shot \(id.uuidString)")
+            return
+        }
+        startDeleteUndo(for: id)
+        guard wasSelected else { return }
+        selected = shots.indices.contains(index) ? shots[index] : shots.last
+        hovered = nil
+        loadComment()
+        loadImages()
+    }
+
+    /// The toast's Undo, and `⌘Z`: the Shot comes back where it was and is selected, so the
+    /// panel is looking at what was brought back (spec 24, Undo).
+    func undoDelete() {
+        guard let id = deletedForUndo else { return }
+        dropDeleteUndo()
+        do {
+            try store.undoDelete(id)
+        } catch {
+            report(error, doing: "bring back Shot \(id.uuidString)")
+            return
+        }
+        selected = id
+        hovered = nil
+        loadComment()
+        loadImages()
+    }
+
+    /// Holds a deleted Shot for the toast's five seconds. A delete still held is finalised first:
+    /// one toast, one undo (spec 24, Undo).
+    private func startDeleteUndo(for id: Shot.ID) {
+        finalizeDeleteUndo()
+        deletedForUndo = id
+        deleteUndoTimer = Task { @MainActor in
+            try? await Task.sleep(for: Self.deleteUndoWindow)
+            guard !Task.isCancelled else { return }
+            finalizeDeleteUndo()
+        }
+    }
+
+    /// The toast is over, or the panel closed: the undo goes with it and the folder goes too.
+    private func finalizeDeleteUndo() {
+        deleteUndoTimer?.cancel()
+        deleteUndoTimer = nil
+        guard let id = deletedForUndo else { return }
+        deletedForUndo = nil
+        do {
+            try store.finalizeDelete(id)
+        } catch {
+            report(error, doing: "finish deleting Shot \(id.uuidString)")
+        }
+    }
+
+    /// The toast goes without finalising: an undo is already on its way.
+    private func dropDeleteUndo() {
+        deleteUndoTimer?.cancel()
+        deleteUndoTimer = nil
+        deletedForUndo = nil
+    }
+
+    /// `⌘R`, and the chip menu's Rename: the viewed Slot is renamed in place on its chip
+    /// (spec 24, story 99).
+    func renameViewedSlot() {
+        startRename(currentSlot)
+    }
+
+    /// The chip's field is pointed at what the Slot's name holds; an unnamed Slot starts empty,
+    /// which is the same value.
+    func startRename(_ slot: Int) {
+        guard renamingSlot == nil else { return }
+        leaveComment()
+        renamingSlot = slot
+        renameDraft = store.library.slots[slot - 1].name ?? ""
+    }
+
+    /// The name as the field has it, until `↩` saves it.
+    func setRenameDraft(_ text: String) {
+        guard renamingSlot != nil else { return }
+        renameDraft = text
+    }
+
+    /// `↩`: the name is kept. An empty or blank draft saves no name at all, which is the
+    /// default "Slot N" (spec 24, story 99).
+    func commitRename() {
+        guard let slot = renamingSlot else { return }
+        let name = renameDraft
+        renamingSlot = nil
+        renameDraft = ""
+        Task { await store.renameSlot(slot, to: name) }
+    }
+
+    /// `Esc`: the Slot keeps the name it had.
+    func cancelRename() {
+        renamingSlot = nil
+        renameDraft = ""
+    }
+
+    /// Clear Slot, from the chip's menu: it asks first, naming the count and the Slot, and an
+    /// empty Slot has nothing to clear and never asks (spec 24, story 100).
+    func requestClearSlot(_ slot: Int) {
+        guard shotCount(in: slot) > 0 else { return }
+        leaveComment()
+        clearingSlot = slot
+    }
+
+    /// The confirmation's Clear: the Slot's Shots and their folders go, and its name goes back to
+    /// the default (spec 24, story 100).
+    func confirmClearSlot() {
+        guard let slot = clearingSlot else { return }
+        clearingSlot = nil
+        do {
+            try store.clearSlot(slot)
+        } catch {
+            report(error, doing: "clear Slot \(slot)")
+            return
+        }
+        guard slot == currentSlot else { return }
+        selected = nil
+        hovered = nil
+        loadComment()
+        loadImages()
+    }
+
+    /// The confirmation's Cancel, and `Esc`.
+    func cancelClearSlot() {
+        clearingSlot = nil
+    }
+
     // MARK: - The Shot's actions
 
     /// `↩`, and the footer's Edit: the Shot opens in the editor, and the panel closes first so
@@ -363,6 +572,11 @@ final class Palette {
     /// still being typed already on the Shot (spec 24, story 94).
     func copyShot() {
         guard let id = selectedShot else { return }
+        copy(id)
+    }
+
+    /// Copy, from the Shot's menu: the flattened image and its Comment band.
+    func copy(_ id: Shot.ID) {
         writeComment()
         Task {
             do {
@@ -373,16 +587,85 @@ final class Palette {
         }
     }
 
+    /// Copy Image, from the Shot's menu: the flattened image with no band (spec 24, story 108).
+    func copyImage(_ id: Shot.ID) {
+        writeComment()
+        Task {
+            do {
+                try await store.copyImage(id)
+            } catch {
+                report(error, doing: "copy the image of Shot \(id.uuidString)")
+            }
+        }
+    }
+
+    /// Copy Comment, from the Shot's menu: the Comment as plain text (spec 24, story 109).
+    func copyComment(_ id: Shot.ID) {
+        guard canCopyComment(id) else { return }
+        writeComment()
+        Task {
+            do {
+                try await store.copyComment(id)
+            } catch {
+                report(error, doing: "copy the Comment of Shot \(id.uuidString)")
+            }
+        }
+    }
+
+    /// Whether a Shot has a Comment, so its Copy Comment is offered (spec 24, story 109).
+    func canCopyComment(_ id: Shot.ID) -> Bool {
+        store.canCopyComment(id)
+    }
+
+    /// Whether a Slot has any Comment, so its Copy Slot Comments is offered (spec 24, story 111).
+    func canCopySlotComments(_ slot: Int) -> Bool {
+        store.canCopySlotComments(slot)
+    }
+
+    /// Whether a Slot holds a Shot, so its copy actions are offered (spec 24, story 113).
+    func hasShots(_ slot: Int) -> Bool {
+        store.canCopySlot(slot)
+    }
+
+    /// Move to…: the Shot is appended to another Slot, which does not become the viewed one.
+    func moveShot(_ id: Shot.ID, to slot: Int) {
+        guard slot != slotHolding(id) else { return }
+        writeComment()
+        Task { await store.moveShot(id, to: slot) }
+    }
+
+    /// The number of the Slot a Shot sits in, 1 through 5.
+    func slotHolding(_ id: Shot.ID) -> Int? {
+        store.library.slots.firstIndex { $0.shots.contains(id) }.map { $0 + 1 }
+    }
+
     /// `⌘⇧C`: the whole viewed Slot, one file per Shot, and nothing at all from an empty one.
     func copySlot() {
-        guard store.canCopySlot(currentSlot) else { return }
+        copySlot(currentSlot)
+    }
+
+    /// Copy Slot, from the chip's menu (spec 24, story 110).
+    func copySlot(_ slot: Int) {
+        guard hasShots(slot) else { return }
         writeComment()
-        let slot = currentSlot
         Task {
             do {
                 try await store.copySlot(slot)
             } catch {
                 report(error, doing: "copy Slot \(slot)")
+            }
+        }
+    }
+
+    /// Copy Slot Comments, from the chip's menu (spec 24, story 111).
+    func copySlotComments(_ slot: Int) {
+        guard canCopySlotComments(slot) else { return }
+        writeComment()
+        Task {
+            do {
+                try await store.copySlotComments(slot)
+            } catch {
+                report(error, doing: "copy the Comments of Slot \(slot)")
             }
         }
     }

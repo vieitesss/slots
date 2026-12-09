@@ -189,6 +189,35 @@ enum PaletteLayout {
         )
     }
 
+    // MARK: - The toast and the confirmation
+
+    /// The undo toast's width and height: the footer's row, between its buttons and its hints, so
+    /// a delete never moves anything and the toast sits where the eye already is.
+    static let toastSize = CGSize(width: 208, height: 28)
+
+    /// Where the toast sits: centred over the footer, which is the row it shares.
+    static func toastFrame(showingBanner banner: Bool = false) -> CGRect {
+        let footer = footerFrame(showingBanner: banner)
+        return CGRect(
+            x: footer.midX - toastSize.width / 2,
+            y: footer.midY - toastSize.height / 2,
+            width: toastSize.width,
+            height: toastSize.height
+        )
+    }
+
+    /// The Clear Slot confirmation's card, centred over the panel, over everything it covers.
+    static let confirmationSize = CGSize(width: 320, height: 120)
+    static func confirmationFrame() -> CGRect {
+        let panel = size
+        return CGRect(
+            x: (panel.width - confirmationSize.width) / 2,
+            y: (panel.height - confirmationSize.height) / 2,
+            width: confirmationSize.width,
+            height: confirmationSize.height
+        )
+    }
+
     /// Whether a click closes the panel: one outside the glass does, except on the Menu bar icon,
     /// whose own click toggles the palette (spec 24, stories 81–83).
     ///
