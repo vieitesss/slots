@@ -48,7 +48,21 @@ struct CopyFiles: Sendable {
             let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey])
                 .contentModificationDate) ?? .distantPast
             guard now.timeIntervalSince(modified) > Self.lifetime else { continue }
-            try manager.removeItem(at: folder)
+            do {
+                try manager.removeItem(at: folder)
+            } catch let error as NSError where Self.isAlreadyGone(error) {
+                // Two copies too close together sweep the same folder: the one that loses the race
+                // finds it gone, which is what the sweep wanted.
+            }
+        }
+    }
+
+    /// Whether a failed removal means the folder is already gone, so the sweep is done with it.
+    private static func isAlreadyGone(_ error: NSError) -> Bool {
+        switch (error.domain, error.code) {
+        case (NSCocoaErrorDomain, CocoaError.Code.fileNoSuchFile.rawValue): true
+        case (NSPOSIXErrorDomain, Int(POSIXErrorCode.ENOENT.rawValue)): true
+        default: false
         }
     }
 
