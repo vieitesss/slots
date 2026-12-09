@@ -264,7 +264,9 @@ struct EditTests {
         let before = try #require(store.shots[pending])
         let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
 
-        try? session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+        #expect(throws: EditError.recaptureNeedsSavedShot(pending)) {
+            try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+        }
 
         // The Shot is untouched, no image was written for it, and it is not an undo step.
         #expect(store.shots[pending] == before)

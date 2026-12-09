@@ -1,5 +1,11 @@
 import Foundation
 
+/// A change the editor refuses outright, because the session's Shot cannot take it.
+public enum EditError: Error, Equatable {
+    /// Re-capture is for a saved Shot; the Shot is still pending in the Preview.
+    case recaptureNeedsSavedShot(Shot.ID)
+}
+
 /// One editor session on one Shot, and the undo stack that lasts until the session ends.
 ///
 /// Every model change goes through here: Markup, crop and Comment. Each change registers the whole
@@ -36,7 +42,10 @@ public final class EditSession {
 
     /// Replaces the capture with a fresh one: the Markup and the crop go, the Comment and the Shot's
     /// place in its Slot stay. One undo step that brings the old image, Markup and crop back.
+    ///
+    /// Re-capture is for a saved Shot only, so a pending one is refused before anything is written.
     public func recapture(png: Data, pixelSize: CGSize, scale: CGFloat) throws {
+        guard store.library.pendingShot != shotID else { throw EditError.recaptureNeedsSavedShot(shotID) }
         guard var shot = store.shots[shotID] else { return }
         let before = shot
         // The image gets a name of its own, so the one it replaces stays for the undo.
