@@ -252,8 +252,28 @@ struct EditTests {
         #expect(store.shots[id] == recaptured)
     }
 
-    @Test func theChipShowsOnlyWhileRecaptureIsTheLastChange() async throws {
+    /// Re-capture is for a saved Shot: a pending one is refused, and nothing is written for it.
+    @Test func aPendingShotIsNotRecaptured() async throws {
         let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let size = CGSize(width: 20, height: 20)
+        let pending = try store.addCapturedShot(png: try whitePNG(size), pixelSize: size, scale: 1)
+        let session = EditSession(shot: pending, store: store)
+        let before = try #require(store.shots[pending])
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+
+        try? session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+
+        // The Shot is untouched, no image was written for it, and it is not an undo step.
+        #expect(store.shots[pending] == before)
+        #expect(session.undoManager.canUndo == false)
+        let files = try FileManager.default.contentsOfDirectory(atPath: shotFolder(root, pending).path)
+        #expect(files.contains { $0.hasPrefix("original-") } == false)
+    }
+
+    @Test func theChipShowsOnlyWhileRecaptureIsTheLastChange() async throws {        let root = try makeRoot()
         defer { removeRoot(root) }
 
         let id = try savedShot(in: root)
