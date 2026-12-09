@@ -10,8 +10,9 @@ import SwiftUI
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
 /// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
-/// out of the Comment, and `V R E S A T D F Z C` the Markup tools while it is not typing. Every
-/// change goes through `EditSession`, and Done or Discard ends the session.
+/// out of the Comment, the arrows and `⌫` the mark the sheet has selected, and
+/// `V R E S A T D F Z C` the Markup tools while it is not typing. Every change goes through
+/// `EditSession`, and Done or Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -66,14 +67,24 @@ final class Editor {
     /// mark after mark (spec 24, stories 47-49).
     private(set) var tool = MarkupTool.select
     private(set) var isToolLocked = false
-    /// The mark drawn last, which the sheet outlines. Picking the marks already on the Shot is
-    /// still to come.
+    /// The mark drawn last, or the mark Select picked, which the sheet outlines and the style bar
+    /// floats above (spec 24, stories 56-57, 60).
     private(set) var selectedMark: Mark.ID?
     /// The drag in progress over the Shot, in image points, and the mark it is drawing: drawn as
     /// it goes, so a mark looks the same before and after it lands. `isDragging` is whether the
     /// pointer is down at all, since a drag's first step is a click, and a click is what takes the
     /// keys back (spec 24, story 42).
     private(set) var draft: MarkupDraft?
+    /// How a press over a mark that is already on the Shot changes it. A whole drag is one edit,
+    /// so the mark it started from is kept until the drag ends.
+    private enum MarkGesture {
+        case move(id: Mark.ID, from: Mark.Kind, grabbed: CGPoint)
+        case resize(id: Mark.ID, from: Mark.Kind, grip: MarkupEditing.Grip)
+    }
+    private var gesture: MarkGesture?
+    /// The mark the drag has, drawn where the pointer holds it in place of the Shot's own, so a
+    /// mark looks the same before and after the drag lands (spec 24, story 57).
+    private(set) var previewMark: Mark?
     private var isDragging = false
     /// What each tool draws its next mark with: each tool's own, for the editor's lifetime, and
     /// not a setting (spec 24, story 61).
@@ -314,6 +325,53 @@ final class Editor {
         return Mark(kind: kind, style: style(for: draft.tool))
     }
 
+    /// What the sheet draws: the Shot's Markup with the mark the drag has in its new place.
+    var shownMarkup: Markup {
+        MarkupEditing.shown(shot?.markup ?? Markup(), with: previewMark)
+    }
+
+    /// The mark the sheet draws selected: the one the drag has, or the Shot's own.
+    var shownSelectedMark: Mark? {
+        previewMark ?? selectedMarkValue
+    }
+
+    /// Whether the sheet draws the selected mark's handles: only Select resizes a mark, and only
+    /// where it is at rest (spec 24, story 57).
+    var showsHandles: Bool {
+        phase == .editing && tool == .select
+    }
+
+    /// How many image points one of the sheet's own points takes, which is what a click's
+    /// tolerance is measured in: a Shot drawn small is no harder to pick than one drawn large.
+    private var sheetScale: CGFloat {
+        let width = frames.shot.width
+        return width > 0 && shotPoints.width > 0 ? shotPoints.width / width : 1
+    }
+
+    /// Where the style bar floats: above the selected mark, kept inside the sheet
+    /// (spec 24, story 60).
+    var styleBarFrame: CGRect? {
+        guard phase == .editing, let mark = shownSelectedMark,
+              let bounds = MarkupDraft.bounds(of: mark.kind)
+        else { return nil }
+        return EditorLayout.styleBarFrame(
+            above: stageRect(bounds),
+            size: EditorLayout.styleBarSize(for: styleTool),
+            in: frames.sheet
+        )
+    }
+
+    /// A rect in image points, in the stage's coordinates: where the canvas draws it.
+    private func stageRect(_ rect: CGRect) -> CGRect {
+        guard let view = MarkupDraft.viewRect(
+            rect,
+            viewSize: frames.shot.size,
+            crop: shot?.crop,
+            shotPoints: shotPoints
+        ) else { return frames.shot }
+        return view.offsetBy(dx: frames.shot.minX, dy: frames.shot.minY)
+    }
+
     /// Picks a tool, from its key or from a click on the column. Pressing the tool that is
     /// already on locks it there, so it draws mark after mark, or unlocks it again
     /// (spec 24, stories 48-49).
@@ -330,25 +388,34 @@ final class Editor {
             // A drawing tool draws over the marks already there; only Select picks one.
             selectedMark = nil
         }
-        // A mark being drawn belongs to the tool that was on; switching tools abandons it.
+        // A mark being drawn, or a mark being moved, belongs to the tool that was on; switching
+        // tools abandons it.
         draft = nil
+        gesture = nil
+        previewMark = nil
     }
 
-    /// A drag over the Shot, in the canvas's own coordinates: it starts the mark, and draws it
-    /// as the pointer moves. `endMark` files it (spec 24, stories 46-51, 55).
+    /// A drag over the Shot, in the canvas's own coordinates: a drawing tool starts the mark and
+    /// follows the pointer, and Select picks, moves, or resizes a mark already on the Shot. Shift
+    /// is the drawing and resizing constraint. A drawing tool draws over the marks already there;
+    /// only Select picks one (spec 24, stories 46-51, 55, 57).
     func dragMark(to point: CGPoint, shift: Bool) {
         guard phase == .editing else { return }
-        if !isDragging {
+        let isFirst = !isDragging
+        if isFirst {
             isDragging = true
             takeKeys()
         }
+        let point = imagePoint(point)
         guard tool.isDrawing else {
-            // Select is the only tool that picks a mark, and picking one that is already there
-            // comes with moving it: a press on the image deselects.
-            if tool == .select { selectedMark = nil }
+            guard tool == .select else { return }
+            if isFirst {
+                grab(at: point)
+            } else {
+                dragGesture(to: point, shift: shift)
+            }
             return
         }
-        let point = imagePoint(point)
         guard var draft else {
             self.draft = MarkupDraft(tool: tool, path: [point], isConstrained: shift)
             return
@@ -367,12 +434,66 @@ final class Editor {
         self.draft = draft
     }
 
-    /// The drag's end: what it drew becomes one undo step, the mark drawn becomes the selected
-    /// mark, and a tool that is not locked goes back to Select (spec 24, stories 48-49, 56).
+    /// What a press with Select takes hold of: a handle of the selected mark, the topmost mark
+    /// under the pointer, or nothing, which deselects (spec 24, stories 57, 63).
+    private func grab(at point: CGPoint) {
+        if let selected = selectedMarkValue,
+           let handle = MarkupEditing.handle(
+               at: point,
+               of: selected.kind,
+               tolerance: MarkupEditing.handleTolerance * sheetScale
+           ) {
+            gesture = .resize(id: selected.id, from: selected.kind, grip: handle.grip)
+            return
+        }
+        guard let id = MarkupEditing.pick(
+            at: point,
+            in: shot?.markup ?? Markup(),
+            tolerance: MarkupEditing.pickTolerance * sheetScale
+        ), let mark = shot?.markup.marks.first(where: { $0.id == id }) else {
+            selectedMark = nil
+            return
+        }
+        selectedMark = id
+        gesture = .move(id: id, from: mark.kind, grabbed: point)
+    }
+
+    /// Moves or resizes the mark the press took hold of, and shows it where the pointer has it.
+    private func dragGesture(to point: CGPoint, shift: Bool) {
+        guard let gesture else { return }
+        switch gesture {
+        case .move(let id, let from, let grabbed):
+            let delta = CGVector(dx: point.x - grabbed.x, dy: point.y - grabbed.y)
+            show(id: id, kind: MarkupEditing.moved(from, by: delta))
+        case .resize(let id, let from, let grip):
+            show(id: id, kind: MarkupEditing.resized(from, grip: grip, to: point, isConstrained: shift))
+        }
+    }
+
+    /// Puts the mark the drag has in the sheet's place for it, in its own style. The whole drag
+    /// becomes one edit when it ends; until then the Shot keeps the mark where it started.
+    private func show(id: Mark.ID, kind: Mark.Kind) {
+        guard let mark = shot?.markup.marks.first(where: { $0.id == id }) else { return }
+        previewMark = Mark(id: id, kind: kind, style: mark.style)
+    }
+
+    /// The drag's end: what it drew becomes one undo step and the selected mark, the mark it moved
+    /// or resized takes the place it ended at as one undo step, and a tool that is not locked goes
+    /// back to Select (spec 24, stories 48-49, 56-57).
     ///
-    /// A drag that drew nothing changes nothing: no mark, and no undo step.
+    /// A drag that changed nothing files nothing: no mark, and no undo step.
     func endMark() {
         isDragging = false
+        if gesture != nil {
+            gesture = nil
+            let preview = previewMark
+            previewMark = nil
+            if let preview,
+               let index = shot?.markup.marks.firstIndex(where: { $0.id == preview.id }) {
+                edit { $0.markup.marks[index] = preview }
+            }
+            return
+        }
         guard let draft else { return }
         self.draft = nil
         guard let kind = draft.kind else { return }
@@ -382,6 +503,29 @@ final class Editor {
         if !isToolLocked {
             tool = .select
         }
+    }
+
+    /// An arrow key: moves the selected mark by 1 pt, or by 10 pt with Shift, as one edit each
+    /// (spec 24, story 57).
+    func nudge(by direction: CGVector, far: Bool) -> Bool {
+        guard phase == .editing, !isCommentFocused, let selected = selectedMarkValue,
+              let index = shot?.markup.marks.firstIndex(where: { $0.id == selected.id })
+        else { return false }
+        let step: CGFloat = far ? 10 : 1
+        let delta = CGVector(dx: direction.dx * step, dy: direction.dy * step)
+        let kind = MarkupEditing.moved(selected.kind, by: delta)
+        edit { $0.markup.marks[index].kind = kind }
+        return true
+    }
+
+    /// `⌫`, and the style bar's Delete: removes the selected mark as one edit (spec 24, story 58).
+    /// The `⌫` key asks whether the Comment has the keys before it comes here; the style bar's
+    /// button deletes whatever has the keys.
+    func deleteSelectedMark() -> Bool {
+        guard phase == .editing, let selectedMark, selectedMarkValue != nil else { return false }
+        edit { $0.markup.marks.removeAll { $0.id == selectedMark } }
+        self.selectedMark = nil
+        return true
     }
 
     /// A point in the canvas's coordinates in image points, which is the Shot's cropped part.
@@ -482,8 +626,11 @@ final class Editor {
         comment = shot?.comment ?? ""
         isRecaptured = session.isRecaptured
         // A drag must not outlive the Markup it was drawn on, and an undo can take the selected
-        // mark away.
+        // mark away. A mark that is gone cannot be restyled or moved, so it stops being selected
+        // (spec 24, story 60).
         draft = nil
+        gesture = nil
+        previewMark = nil
         if let selectedMark, shot?.markup.marks.contains(where: { $0.id == selectedMark }) != true {
             self.selectedMark = nil
         }
@@ -724,6 +871,17 @@ final class Editor {
             }
             return false
         }
+        // Arrows nudge the selected mark and `⌫` deletes it: both are the sheet's while the
+        // Comment does not have the keys, and each press is one edit (spec 24, stories 57-58).
+        if !isCommentFocused, phase == .editing {
+            if event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+               let direction = Self.nudgeDirection(event.keyCode) {
+                return nudge(by: direction, far: flags.contains(.shift))
+            }
+            if flags.isEmpty, event.keyCode == UInt16(kVK_Delete) {
+                return deleteSelectedMark()
+            }
+        }
         // The tools are on the left hand, and they are letters: the Comment keeps its typing
         // (spec 24, story 47).
         if flags.isEmpty, !isCommentFocused, phase == .editing,
@@ -739,6 +897,17 @@ final class Editor {
     /// click on the app underneath took them away (spec 24, story 42).
     func takeKeys() {
         stage.makeKey(on: screen)
+    }
+
+    /// The direction an arrow key nudges in image points, where y grows down the Shot.
+    private static func nudgeDirection(_ keyCode: UInt16) -> CGVector? {
+        switch Int(keyCode) {
+        case kVK_LeftArrow: CGVector(dx: -1, dy: 0)
+        case kVK_RightArrow: CGVector(dx: 1, dy: 0)
+        case kVK_UpArrow: CGVector(dx: 0, dy: -1)
+        case kVK_DownArrow: CGVector(dx: 0, dy: 1)
+        default: nil
+        }
     }
 
     // MARK: - The mouse
@@ -783,6 +952,8 @@ final class Editor {
     /// drag that leaves the sheet never sees its own end.
     private func releaseMouse() {
         draft = nil
+        gesture = nil
+        previewMark = nil
         isDragging = false
         guard takesMouse else { return }
         takesMouse = false

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import SlotsKit
 
 /// One screen, as the editor needs it: the whole frame and the part the menu bar and the
 /// Dock leave visible, both in AppKit's screen space.
@@ -328,5 +329,67 @@ enum EditorLayout {
     /// The width `text` takes at `font`, rounded up.
     private static func textWidth(_ text: String, font: NSFont) -> CGFloat {
         (text as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    // MARK: - The style bar
+
+    /// The glass bar that floats above the selected mark with its inks, its weights, its fill or
+    /// zoom, and Delete (spec 24, story 60).
+    ///
+    /// Its size is worked out from what it holds, the way the control row's is, so the sheet can
+    /// keep it inside itself without measuring a drawn view.
+    static let styleBarPadding: CGFloat = 8
+    static let styleBarSpacing: CGFloat = 6
+    static let styleBarInkSize: CGFloat = 16
+    static let styleBarPillHeight: CGFloat = 22
+    static let styleBarPillPadding: CGFloat = 8
+    static let styleBarDeleteWidth: CGFloat = 26
+    static let styleBarCornerRadius: CGFloat = 12
+    /// How far the bar floats above the mark it styles, and how far it keeps from the sheet's
+    /// edges.
+    static let styleBarGap: CGFloat = 8
+    static let styleBarInset: CGFloat = 8
+
+    /// The bar's height: the inks over the weights, the option, and Delete.
+    static var styleBarHeight: CGFloat {
+        styleBarPadding * 2 + styleBarInkSize + styleBarSpacing + styleBarPillHeight
+    }
+
+    /// The bar's size for a tool: eight inks in one row, and the weights, the tool's fill or
+    /// zoom, and Delete in the next.
+    static func styleBarSize(for tool: MarkupTool) -> CGSize {
+        let inks = styleBarInkSize * CGFloat(Ink.allCases.count)
+            + styleBarSpacing * CGFloat(Ink.allCases.count - 1)
+        var controls = Weight.allCases.map { pillWidth($0.rawValue.capitalized) }
+        switch tool {
+        case .rectangle, .ellipse:
+            controls.append(pillWidth("Fill"))
+        case .loupe:
+            controls += Zoom.allCases.map { pillWidth($0.label) }
+        case .select, .line, .arrow, .text, .pen, .highlighter, .crop:
+            break
+        }
+        controls.append(styleBarDeleteWidth)
+        let second = controls.reduce(0, +) + styleBarSpacing * CGFloat(controls.count - 1)
+        return CGSize(width: max(inks, second) + styleBarPadding * 2, height: styleBarHeight)
+    }
+
+    /// The width of one pill: its label, and the room it keeps around it. The pill draws itself at
+    /// this width, so the bar's own width and its contents agree.
+    static func pillWidth(_ label: String) -> CGFloat {
+        ceil(textWidth(label, font: controlFont)) + styleBarPillPadding * 2
+    }
+
+    /// Where the bar sits for a mark whose bounds are `mark` in the stage's coordinates: above it,
+    /// and inside the sheet at the edges. A mark at the top of the Shot puts the bar under it
+    /// instead, where there is room (spec 24, story 60).
+    static func styleBarFrame(above mark: CGRect, size: CGSize, in sheet: CGRect) -> CGRect {
+        let room = sheet.insetBy(dx: styleBarInset, dy: styleBarInset)
+        let above = mark.minY - styleBarGap - size.height
+        let below = above < room.minY ? mark.maxY + styleBarGap : above
+        // A mark low in the Shot, or below it, keeps the bar in the sheet's room.
+        let y = min(max(below, room.minY), room.maxY - size.height)
+        let x = min(max(mark.midX - size.width / 2, room.minX), room.maxX - size.width)
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 }

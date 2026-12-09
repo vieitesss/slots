@@ -3,8 +3,8 @@ import SlotsKit
 import SwiftUI
 
 /// The Shot and its Markup in one Canvas: the capture upright, the Shot's marks drawn over it by
-/// `MarkupDrawing`, the mark being dragged, and the selected mark's outline (ADR 0005,
-/// spec 24, Markup).
+/// `MarkupDrawing`, the mark being dragged, and the selected mark's outline and handles
+/// (ADR 0005, spec 24, Markup).
 ///
 /// The drawing code runs in image points, the way `Renderer` flattens the same Shot, so a mark
 /// looks here exactly as it does in the copied image and a Loupe magnifies the capture under it.
@@ -13,18 +13,21 @@ struct MarkupCanvas: View {
 
     /// How far the selected mark's outline sits outside it, in points.
     private static let outlineInset: CGFloat = 3
+    /// How big a handle is drawn, in points: big enough to hit, small enough not to cover the mark.
+    private static let handleSize: CGFloat = 7
 
     var body: some View {
-        // Read here, where the sheet follows the Shot: a mark added, undone, or being dragged
-        // redraws the Canvas, which draws what it was given rather than reading the editor.
+        // Read here, where the sheet follows the Shot: a mark added, undone, moved, or being
+        // dragged redraws the Canvas, which draws what it was given rather than reading the editor.
         let scene = Scene(
             image: editor.image,
             imagePoints: editor.imagePoints,
             shotPoints: editor.shotPoints,
             crop: editor.shot?.crop,
-            markup: editor.shot?.markup ?? Markup(),
+            markup: editor.shownMarkup,
             draft: editor.draftMark,
-            outline: editor.phase == .editing ? selectedBounds : nil
+            selected: editor.phase == .editing ? editor.shownSelectedMark : nil,
+            showsHandles: editor.showsHandles
         )
         Canvas { context, size in
             draw(scene, in: context, size: size)
@@ -33,7 +36,7 @@ struct MarkupCanvas: View {
         .gesture(drag)
     }
 
-    /// What the Canvas draws: the capture, its marks, the drag in progress, and the outline.
+    /// What the Canvas draws: the capture, its marks, the drag in progress, and the selection.
     private struct Scene {
         let image: CGImage?
         /// The whole capture's size in image points, which the drawing code measures in.
@@ -43,14 +46,10 @@ struct MarkupCanvas: View {
         let crop: CGRect?
         let markup: Markup
         let draft: Mark?
-        /// The selected mark's bounds, in image points.
-        let outline: CGRect?
-    }
-
-    /// The box a selected mark is outlined in, which only a mark that is still in the Markup has.
-    private var selectedBounds: CGRect? {
-        guard let mark = editor.selectedMarkValue else { return nil }
-        return MarkupDraft.bounds(of: mark.kind)
+        /// The selected mark: the one being moved, or the Shot's own.
+        let selected: Mark?
+        /// Whether the selected mark shows the handles that resize it.
+        let showsHandles: Bool
     }
 
     private func draw(_ scene: Scene, in context: GraphicsContext, size: CGSize) {
@@ -76,36 +75,49 @@ struct MarkupCanvas: View {
             }
         }
 
-        guard let outline = scene.outline,
-              let rect = viewRect(outline, in: size, crop: scene.crop, shotPoints: scene.shotPoints)
+        guard let selected = scene.selected,
+              let bounds = MarkupDraft.bounds(of: selected.kind),
+              let rect = MarkupDraft.viewRect(
+                  bounds,
+                  viewSize: size,
+                  crop: scene.crop,
+                  shotPoints: scene.shotPoints
+              )
         else { return }
         context.stroke(
-            Path(roundedRect: rect, cornerRadius: 3),
+            Path(roundedRect: rect.insetBy(dx: -Self.outlineInset, dy: -Self.outlineInset), cornerRadius: 3),
             with: .color(.accentColor),
             lineWidth: 1.5
         )
+        guard scene.showsHandles else { return }
+        for handle in MarkupEditing.handles(of: selected.kind) {
+            guard let point = MarkupDraft.viewPoint(
+                handle.point,
+                viewSize: size,
+                crop: scene.crop,
+                shotPoints: scene.shotPoints
+            ) else { continue }
+            drawHandle(handle.grip, at: point, in: context)
+        }
     }
 
-    /// A rect in image points, in the canvas's own points, with the outline's room around it.
-    private func viewRect(
-        _ rect: CGRect,
-        in size: CGSize,
-        crop: CGRect?,
-        shotPoints: CGSize
-    ) -> CGRect? {
-        let scaleX = size.width / shotPoints.width
-        let scaleY = size.height / shotPoints.height
-        let drawn = CGRect(
-            x: (rect.minX - (crop?.minX ?? 0)) * scaleX,
-            y: (rect.minY - (crop?.minY ?? 0)) * scaleY,
-            width: rect.width * scaleX,
-            height: rect.height * scaleY
+    /// One handle: a square on a box, and a round one at the end of a line or arrow.
+    private func drawHandle(_ grip: MarkupEditing.Grip, at point: CGPoint, in context: GraphicsContext) {
+        let box = CGRect(
+            x: point.x - Self.handleSize / 2,
+            y: point.y - Self.handleSize / 2,
+            width: Self.handleSize,
+            height: Self.handleSize
         )
-        return drawn.insetBy(dx: -Self.outlineInset, dy: -Self.outlineInset)
+        let path = grip.isEnd
+            ? Path(ellipseIn: box)
+            : Path(roundedRect: box, cornerRadius: 1.5)
+        context.fill(path, with: .color(.white))
+        context.stroke(path, with: .color(.accentColor), lineWidth: 1)
     }
 
-    /// A drag over the Shot draws the mark its tool draws; a click with Select deselects
-    /// (spec 24, stories 46-56).
+    /// A drag over the Shot draws the mark its tool draws, and with Select picks a mark, moves it,
+    /// or resizes it by a handle; a click on empty image deselects (spec 24, stories 46-57).
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in

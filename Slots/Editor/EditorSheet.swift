@@ -64,13 +64,14 @@ struct EditorSheet: View {
         }
     }
 
-    /// The tool column, the Comment, and the control row: they fade in behind the opening
-    /// flight and out again before the sheet leaves.
+    /// The tool column, the Comment, the control row, and the style bar: they fade in behind the
+    /// opening flight and out again before the sheet leaves.
     private var panes: some View {
         ZStack {
             toolColumn
             commentField
             controlRow
+            styleBar
         }
         .frame(width: screen.frame.width, height: screen.frame.height)
         .opacity(editor.panesOpacity)
@@ -105,6 +106,16 @@ struct EditorSheet: View {
         ControlRow(editor: editor)
             .frame(width: frames.controls.width, height: frames.controls.height)
             .position(x: frames.controls.midX, y: frames.controls.midY)
+    }
+
+    /// The style bar above the selected mark: the inks, the weights, the fill or zoom, and Delete
+    /// for the mark the sheet has selected (spec 24, story 60). The editor works out where it
+    /// floats, so it stays inside the sheet at the edges.
+    @ViewBuilder private var styleBar: some View {
+        if let frame = editor.styleBarFrame {
+            MarkupStyleBar(editor: editor)
+                .position(x: frame.midX, y: frame.midY)
+        }
     }
 
     // MARK: - Flights
