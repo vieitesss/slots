@@ -26,6 +26,10 @@ final class CaptureSession {
     /// the Preview can show it on that screen.
     var onCaptured: ((Shot.ID, PreviewOrigin) -> Void)?
 
+    /// Re-capture's result, while that flow runs: the image goes back to the editor
+    /// instead of being filed as a new Shot.
+    private var recapture: (@MainActor (ScreenCapture.Captured?) -> Void)?
+
     private let store: Store
     private let stage: Stage
     private let permissions: Permissions
@@ -94,9 +98,30 @@ final class CaptureSession {
         Cursor.hide()
     }
 
+    /// A capture for a saved Shot's Re-capture: the normal overlay, in the screen's space,
+    /// with the image handed back instead of filed, and no Preview (spec 24, Re-capture).
+    /// Esc, a cancelled drag, or a trigger that closes the flow reports `nil`.
+    func startRecapture(_ result: @escaping @MainActor (ScreenCapture.Captured?) -> Void) {
+        guard !isCapturing, !isMissingScreenRecording else {
+            // Nothing can capture now, and the editor is already hidden: it hears at once.
+            result(nil)
+            return
+        }
+        recapture = result
+        start()
+    }
+
+    /// Hands Re-capture's answer back, once: whatever ends the flow, the editor hears about it.
+    private func finishRecapture(_ captured: ScreenCapture.Captured?) {
+        let result = recapture
+        recapture = nil
+        result?(captured)
+    }
+
     /// Esc, and a second trigger while capturing.
     func cancel() {
         end()
+        finishRecapture(nil)
     }
 
     // MARK: - Missing Screen Recording
@@ -128,6 +153,8 @@ final class CaptureSession {
         isMissingScreenRecording = false
         missingDisplay = nil
         stage.clear()
+        // A Re-capture that stops at the panel took nothing either.
+        finishRecapture(nil)
     }
 
     /// Allow…, and `↩`: the drag-to-grant bar takes over, and the user grants Screen
@@ -290,7 +317,16 @@ final class CaptureSession {
             // One composited frame, so the emptied stage is really gone.
             try? await Task.sleep(for: .milliseconds(50))
             do {
-                guard let captured = try await take() else { return }
+                guard let captured = try await take() else {
+                    finishRecapture(nil)
+                    return
+                }
+                // Re-capture's image belongs to the Shot its editor already has, and files
+                // nothing.
+                if recapture != nil {
+                    finishRecapture(captured)
+                    return
+                }
                 let shot = try store.addCapturedShot(
                     png: try captured.png(),
                     pixelSize: captured.pixelSize,
@@ -300,6 +336,7 @@ final class CaptureSession {
                     onCaptured?(shot, PreviewOrigin(screen: screen, rect: rect))
                 }
             } catch {
+                finishRecapture(nil)
                 report(error)
             }
         }

@@ -9,8 +9,9 @@ import SwiftUI
 ///
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
-/// new Shot, `⌘1`-`⌘5` the Slot Done files into, and `Tab` into and out of the Comment. Every
-/// change goes through `EditSession`, and Done or Discard ends the session.
+/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, and `Tab` into and
+/// out of the Comment. Every change goes through `EditSession`, and Done or Discard ends the
+/// session.
 @MainActor
 @Observable
 final class Editor {
@@ -54,6 +55,13 @@ final class Editor {
     private(set) var comment: String
     /// Whether the Comment has the keys, so `Tab` knows which way to go.
     var isCommentFocused = false
+    /// Whether the last change was a Re-capture, which is what shows the row's Undo chip. The
+    /// session's stack is not observable, so the editor keeps the answer here.
+    private(set) var isRecaptured = false
+
+    /// Runs a fresh capture and hands the image back instead of filing a Shot: the app's Capture
+    /// session in Re-capture mode (spec 24, Re-capture).
+    var captureAgain: ((@escaping @MainActor (ScreenCapture.Captured?) -> Void) -> Void)?
 
     /// The Menu bar icon's frame in AppKit's screen space, which is where a filed Shot flies.
     var iconFrame: (() -> NSRect?)?
@@ -74,6 +82,11 @@ final class Editor {
     private var takesMouse = false
     /// Whether the editor has ended, so nothing ends it twice.
     private var isEnded = false
+    /// Whether a Re-capture has the stage and the sheet is not drawn: the pointer poll must not
+    /// take the mouse from the capture (spec 24, story 80).
+    private var isHidden = false
+    /// Which image load is the newest: an older one that lands late is dropped.
+    private var loadGeneration = 0
     /// Which flight is the newest: a flight only lands if none has replaced it.
     private var flight = 0
 
@@ -98,15 +111,7 @@ final class Editor {
     /// Draws the sheet on the card's screen and flies it out of the card.
     func open() {
         pollPointer()
-        stage.present(on: screen, keyHandler: { [weak self] event in
-            self?.handleKey(event) ?? false
-        }, content: { [weak self] screen in
-            guard let self else { return AnyView(EmptyView()) }
-            return AnyView(EditorSheet(editor: self, screen: screen))
-        })
-        // The editor takes the keys without activating Slots, so its own keys work at once
-        // (ADR 0006).
-        stage.makeKey(on: screen)
+        showSheet()
         load()
         startPolling()
 
@@ -126,15 +131,35 @@ final class Editor {
         }
     }
 
-    /// The Shot's flattened image at the size the sheet shows it.
+    /// Draws the sheet on its screen and takes the keys, with no flight: what `open` starts with,
+    /// and how the sheet comes back after a Re-capture.
+    private func showSheet() {
+        isHidden = false
+        stage.present(on: screen, keyHandler: { [weak self] event in
+            self?.handleKey(event) ?? false
+        }, content: { [weak self] screen in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(EditorSheet(editor: self, screen: screen))
+        })
+        // The editor takes the keys without activating Slots, so its own keys work at once
+        // (ADR 0006).
+        stage.makeKey(on: screen)
+    }
+
+    /// The Shot's flattened image at the size the sheet shows it. A later load replaces an older
+    /// one still running, so a quick undo never brings back the image it just left.
     private func load() {
+        loadGeneration += 1
+        let generation = loadGeneration
         Task {
             let pixels = max(
                 Self.thumbnailPixels / 2,
                 Int(frames.shot.width * screen.backingScaleFactor)
             )
             do {
-                image = try await store.thumbnail(for: shotID, maxPixelSize: pixels)
+                let loaded = try await store.thumbnail(for: shotID, maxPixelSize: pixels)
+                guard generation == loadGeneration else { return }
+                image = loaded
             } catch {
                 report(error, doing: "show the Shot")
             }
@@ -189,7 +214,8 @@ final class Editor {
             currentSlot: currentSlot,
             chosenSlot: chosenSlot,
             savedSlotLabel: savedSlotLabel,
-            isNew: isNewShot
+            isNew: isNewShot,
+            isRecaptured: isRecaptured
         )
         return EditorLayout.controlRowStyle(fitting: frames.controls.width, for: items)
     }
@@ -220,12 +246,83 @@ final class Editor {
     /// Applies one change to the Shot as its own undo step.
     private func edit(_ change: (inout Shot) -> Void) {
         session.edit(change)
+        // A change made after a Re-capture puts its Undo chip away.
+        isRecaptured = session.isRecaptured
     }
 
     /// Picks the Slot Done files into: a chip, or `⌘1`-`⌘5`.
     func pick(_ slot: Int) {
         guard phase == .editing, isNewShot, (1...Library.slotCount).contains(slot) else { return }
         chosenSlot = slot
+    }
+
+    /// `⌘Z`, and the "Re-captured" chip: the session's one stack, so Markup, crop, Comment and
+    /// Re-capture all undo the same way (spec 24, Undo and Re-capture).
+    func undo() {
+        guard !isLeaving, !isEnded else { return }
+        // A Comment typed in the last moment is a change like any other, and it goes onto the
+        // stack before the one being undone.
+        writeComment()
+        guard session.undoManager.canUndo else { return }
+        session.undoManager.undo()
+        refresh()
+    }
+
+    /// `⇧⌘Z`: the same stack, forwards.
+    func redo() {
+        guard !isLeaving, !isEnded else { return }
+        writeComment()
+        // A Comment that landed just now is a new change, and it took the redo away.
+        guard session.undoManager.canRedo else { return }
+        session.undoManager.redo()
+        refresh()
+    }
+
+    /// Re-capture (saved Shots only): the sheet leaves the stage while the normal capture runs,
+    /// and comes back on its screen with the new image, in the same state (spec 24, Re-capture).
+    func recapture() {
+        guard phase == .editing, !isNewShot, !isLeaving, !isEnded, !isHidden,
+              let captureAgain else { return }
+        // The Comment lands first: the Re-capture is the step the chip and `⌘Z` undo.
+        writeComment()
+        releaseMouse()
+        isHidden = true
+        captureAgain { [weak self] captured in
+            self?.recaptured(captured)
+        }
+    }
+
+    /// The capture's answer: a taken image replaces the Shot's, resets the sheet to the Shot as it
+    /// now stands, and puts it back with no flight. A cancel puts it back untouched.
+    private func recaptured(_ captured: ScreenCapture.Captured?) {
+        // A Hotkey that acted as Done while the capture ran ends the editor, and it stays ended.
+        guard !isEnded else { return }
+        guard let captured else {
+            showSheet()
+            pollPointer()
+            return
+        }
+        do {
+            try session.recapture(
+                png: try captured.png(),
+                pixelSize: captured.pixelSize,
+                scale: captured.scale
+            )
+        } catch {
+            report(error, doing: "Re-capture the Shot")
+        }
+        isRecaptured = session.isRecaptured
+        showSheet()
+        load()
+        pollPointer()
+    }
+
+    /// Re-reads what the sheet shows from the Store: the image, its size, and the Comment, which
+    /// is what an undo or a redo of any step leaves behind (spec 24, story 75).
+    private func refresh() {
+        comment = shot?.comment ?? ""
+        isRecaptured = session.isRecaptured
+        load()
     }
 
     /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
@@ -426,6 +523,17 @@ final class Editor {
             pick(slot)
             return true
         }
+        // `⌘Z` and `⇧⌘Z` are the session's stack. In the Comment they are the text view's own
+        // typing undo, so the field keeps them (spec 24, story 76).
+        if event.keyCode == UInt16(kVK_ANSI_Z), flags == .command || flags == [.command, .shift] {
+            guard !isCommentFocused else { return false }
+            if flags == .command {
+                undo()
+            } else {
+                redo()
+            }
+            return true
+        }
         if flags.isEmpty, event.keyCode == UInt16(kVK_Tab) {
             isCommentFocused.toggle()
             return true
@@ -465,7 +573,9 @@ final class Editor {
     /// the pointer is over the sheet or the tool column (spec 24, story 42). The keys are a
     /// click's, not the pointer's, so hovering never takes them from the app underneath.
     private func pollPointer() {
-        guard phase == .editing else {
+        // While a Re-capture owns the stage the poll takes nothing: the capture needs the whole
+        // screen's mouse (spec 24, story 80).
+        guard phase == .editing, !isHidden else {
             releaseMouse()
             return
         }

@@ -196,6 +196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.iconFrame = { [weak self] in self?.iconFrame }
         editor.onFiling = { [weak self] in self?.showTrayGlyph() }
         editor.onEnd = { [weak self] in self?.editor = nil }
+        // Re-capture runs the Capture session's own flow and hands the image back to the editor.
+        editor.captureAgain = { [weak self] result in
+            self?.captureSession?.startRecapture(result)
+        }
         self.editor = editor
         editor.open()
     }
