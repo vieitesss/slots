@@ -325,11 +325,26 @@ struct EditTests {
 
     // MARK: - The session's end
 
-    /// The names of the image files in the Shot's folder, `flattened.png` aside.
+    /// The names of the Shot's own image files in its folder. The `flattened.png` cache is not one,
+    /// and neither is the scratch file its atomic write leaves beside it for a moment.
     private func originals(in root: URL, _ id: Shot.ID) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: shotFolder(root, id).path)
-            .filter { $0 != "shot.json" && $0 != "flattened.png" }
+            .filter { $0 != "shot.json" && $0.hasPrefix(Storage.flattenedName) == false }
             .sorted()
+    }
+
+    /// A cache render writes `flattened.png` with an atomic write, so Foundation's scratch file for
+    /// it (`flattened.png.sb-…`) sits in the Shot's folder for a moment. It is not a Shot's original.
+    @Test func aCacheWriteInFlightIsNotAShotOriginal() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try savedShot(in: root)
+        try Data("cache on its way".utf8).write(
+            to: shotFolder(root, id).appending(path: "\(Storage.flattenedName).sb-11ef908f-R3R79m")
+        )
+
+        #expect(try originals(in: root, id) == ["original.png"])
     }
 
     @Test func theEndKeepsTheReferencedImageAndDeletesTheOther() async throws {
