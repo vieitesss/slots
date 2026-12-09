@@ -22,6 +22,10 @@ final class CaptureSession {
     private(set) var highlightedWindow: NSRect?
     private(set) var isCapturing = false
 
+    /// Runs when a capture has been written to the Store, with where it came from, so
+    /// the Preview can show it on that screen.
+    var onCaptured: ((Shot.ID, PreviewOrigin) -> Void)?
+
     private let store: Store
     private let stage: Stage
     private var highlightedID: CGWindowID?
@@ -113,7 +117,9 @@ final class CaptureSession {
         if isClick || isWindowMode {
             capture(windowAt: point)
         } else if let selection {
-            capture { try await ScreenCapture.captured(region: selection) }
+            capture(origin: selection, on: screen(holding: selection)) {
+                try await ScreenCapture.captured(region: selection)
+            }
         } else {
             cancel()
         }
@@ -167,7 +173,9 @@ final class CaptureSession {
             cancel()
             return
         }
-        capture { try await ScreenCapture.captured(region: screen.frame) }
+        capture(origin: screen.frame, on: screen) {
+            try await ScreenCapture.captured(region: screen.frame)
+        }
     }
 
     // MARK: - Capture
@@ -177,23 +185,33 @@ final class CaptureSession {
             cancel()
             return
         }
-        capture { try await ScreenCapture.captured(window: target.window) }
+        capture(origin: target.frame, on: screen(holding: target.frame)) {
+            try await ScreenCapture.captured(window: target.window)
+        }
     }
 
     /// Ends the surface, then reads the frame after it. The stage is emptied and
-    /// transparent first, so no part of Slots is in the image.
-    private func capture(_ take: @escaping () async throws -> ScreenCapture.Captured?) {
+    /// transparent first, so no part of Slots is in the image. `rect` is where the
+    /// Shot came from, in AppKit's screen space.
+    private func capture(
+        origin rect: NSRect,
+        on screen: NSScreen?,
+        take: @escaping () async throws -> ScreenCapture.Captured?
+    ) {
         end()
         Task {
             // One composited frame, so the emptied stage is really gone.
             try? await Task.sleep(for: .milliseconds(50))
             do {
                 guard let captured = try await take() else { return }
-                _ = try store.addCapturedShot(
+                let shot = try store.addCapturedShot(
                     png: try captured.png(),
                     pixelSize: captured.pixelSize,
                     scale: captured.scale
                 )
+                if let screen = screen ?? NSScreen.screens.first {
+                    onCaptured?(shot, PreviewOrigin(screen: screen, rect: rect))
+                }
             } catch {
                 report(error)
             }
@@ -227,6 +245,11 @@ final class CaptureSession {
 
     private func screen(containing point: CGPoint) -> NSScreen? {
         NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    /// The screen a captured rect belongs to: the one holding its middle.
+    private func screen(holding rect: NSRect) -> NSScreen? {
+        screen(containing: CGPoint(x: rect.midX, y: rect.midY))
     }
 
     private func report(_ error: any Error) {
