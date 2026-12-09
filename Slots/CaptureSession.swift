@@ -28,26 +28,46 @@ final class CaptureSession {
 
     private let store: Store
     private let stage: Stage
+    private let permissions: Permissions
     private var highlightedID: CGWindowID?
     private var keyDisplay: CGDirectDisplayID?
+    /// Whether the stage is showing the missing-Screen-Recording panel, and the
+    /// display it is centred on.
+    private var isMissingScreenRecording = false
+    private var missingDisplay: CGDirectDisplayID?
 
     /// A press that moves less than this is a click, and a click takes a window.
     private static let clickDistance: CGFloat = 3
 
     /// One stage, shared with every surface that draws on it (ADR 0006).
-    init(store: Store, stage: Stage) {
+    init(store: Store, stage: Stage, permissions: Permissions = .shared) {
         self.store = store
         self.stage = stage
+        self.permissions = permissions
     }
 
     /// The Capture item, and later the Capture Hotkey: a trigger during a capture
-    /// cancels it, so the trigger behaves like a toggle.
+    /// cancels it, so the trigger behaves like a toggle. Without Screen Recording it
+    /// is the panel that says why, and a trigger closes it the same way.
     func start() {
+        guard !isMissingScreenRecording else {
+            dismissMissingScreenRecording()
+            return
+        }
         guard !isCapturing else {
             cancel()
             return
         }
-        guard ScreenRecording.isGranted() else { return }
+        guard permissions.screenRecording else {
+            // The reading is a moment old at worst, but a permission granted since it
+            // was taken must not be refused: read it again before saying no.
+            Task {
+                await permissions.refresh()
+                guard !permissions.screenRecording, !isCapturing, !isMissingScreenRecording else { return }
+                presentMissingScreenRecording()
+            }
+            return
+        }
 
         isCapturing = true
         pointer = NSEvent.mouseLocation
@@ -65,6 +85,61 @@ final class CaptureSession {
     /// Esc, and a second trigger while capturing.
     func cancel() {
         end()
+    }
+
+    // MARK: - Missing Screen Recording
+
+    /// Capture without Screen Recording: a panel that says why, on the pointer's
+    /// screen. The palette, browsing, and copying are untouched, which is what "your
+    /// saved Shots still work" means.
+    private func presentMissingScreenRecording() {
+        let screen = screen(containing: NSEvent.mouseLocation)
+        isMissingScreenRecording = true
+        missingDisplay = screen?.displayID
+        stage.present(keyHandler: { [weak self] event in
+            self?.handleMissingKey(event) ?? false
+        }, content: { [weak self] contentScreen in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(MissingScreenRecordingPanel(
+                session: self,
+                screen: contentScreen,
+                isCentred: contentScreen.displayID == self.missingDisplay
+            ))
+        })
+        stage.makeKey(on: screen)
+    }
+
+    /// Not now, a click outside the panel, `Esc`, and a second trigger: the panel goes
+    /// and nothing is captured.
+    func dismissMissingScreenRecording() {
+        guard isMissingScreenRecording else { return }
+        isMissingScreenRecording = false
+        missingDisplay = nil
+        stage.clear()
+    }
+
+    /// Allow…, and `↩`: the drag-to-grant bar takes over, and the user grants Screen
+    /// Recording by dragging Slots into the list.
+    func allowScreenRecording() {
+        dismissMissingScreenRecording()
+        GrantFlow.start(.screenRecording)
+    }
+
+    /// `↩` and `Esc` are the whole keyboard for the panel; the modifiers belong to the
+    /// system.
+    private func handleMissingKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers.isEmpty else { return false }
+        switch event.keyCode {
+        case Key.returnKey, Key.enter:
+            allowScreenRecording()
+            return true
+        case Key.escape:
+            dismissMissingScreenRecording()
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: - Pointer

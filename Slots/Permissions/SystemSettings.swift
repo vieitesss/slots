@@ -1,0 +1,179 @@
+import ApplicationServices
+import AppKit
+
+/// System Settings, entered at the one pane the user has to touch: the deep link
+/// opens it, and the window is then brought to the front where the user can see it.
+///
+/// With Accessibility, Slots can move that window, so it unminimises it, centres it
+/// on the pointer's screen, raises it, and makes System Settings frontmost. Without
+/// Accessibility it cannot, so it quits System Settings and reopens it, which puts
+/// the window in front at its last saved frame.
+@MainActor
+enum SystemSettings {
+    /// The two panes Slots sends the user to.
+    enum Pane {
+        case screenRecording
+        case accessibility
+
+        /// The name the panes carry in System Settings, and in Slots' copy.
+        var name: String {
+            switch self {
+            case .screenRecording: "Screen Recording"
+            case .accessibility: "Accessibility"
+            }
+        }
+
+        /// The private deep link into one Privacy pane.
+        var url: URL {
+            switch self {
+            case .screenRecording:
+                URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+            case .accessibility:
+                URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+            }
+        }
+    }
+
+    private static let bundleID = "com.apple.systempreferences"
+    /// How long the window gets to appear before Slots reaches for it.
+    private static let appearDelay: Duration = .milliseconds(400)
+    /// The one repeat the window move is given, once the window has settled.
+    private static let settleDelay: Duration = .milliseconds(400)
+
+    /// Opens `pane` and brings its window to the front. Every Allow… takes this path.
+    static func open(_ pane: Pane) {
+        NSWorkspace.shared.open(pane.url)
+        Task { await bringToFront(pane) }
+    }
+
+    /// The frame of System Settings' window, in AppKit's screen space, which is where
+    /// the grant bar draws itself.
+    ///
+    /// `CGWindowListCopyWindowInfo` reports window bounds without Accessibility and
+    /// without Screen Recording, which is what makes this the place to sit beside.
+    static func windowFrame() -> NSRect? {
+        guard let pid = running()?.processIdentifier else { return nil }
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        var largest: CGRect?
+        for window in windows {
+            let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+            guard owner == pid else { continue }
+            // Layer 0 is the window; the rest is its own chrome.
+            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.width > 0, frame.height > 0
+            else { continue }
+            if largest == nil || frame.width * frame.height > largest!.width * largest!.height {
+                largest = frame
+            }
+        }
+        return largest.map(ScreenCoordinates.appKit)
+    }
+
+    // MARK: - Bringing it forward
+
+    private static func bringToFront(_ pane: Pane) async {
+        try? await Task.sleep(for: appearDelay)
+        guard AXIsProcessTrusted() else {
+            // No Accessibility, so the window cannot be moved into view: quit it and
+            // reopen the pane, which puts it in front at its last saved frame.
+            running()?.terminate()
+            try? await Task.sleep(for: settleDelay)
+            NSWorkspace.shared.open(pane.url)
+            return
+        }
+        reveal()
+        try? await Task.sleep(for: settleDelay)
+        reveal()
+    }
+
+    /// Unminimises System Settings' window, centres it on the pointer's screen, raises
+    /// it, and makes System Settings frontmost.
+    private static func reveal() {
+        guard let app = running() else { return }
+        let systemSettings = AXUIElementCreateApplication(app.processIdentifier)
+        guard let window = window(of: systemSettings) else {
+            AXUIElementSetAttributeValue(systemSettings, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            return
+        }
+        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        if let screen = screenHoldingPointer, let frame = frame(of: window) {
+            // AX speaks Quartz's top-left space; the screen's frame is AppKit's, so the
+            // centre is worked out there and written back here.
+            let appKit = ScreenCoordinates.appKit(frame)
+            let visible = screen.visibleFrame
+            let centre = CGPoint(
+                x: (visible.midX - appKit.width / 2).rounded(),
+                y: (visible.midY - appKit.height / 2).rounded()
+            )
+            var origin = ScreenCoordinates.quartz(NSRect(origin: centre, size: appKit.size)).origin
+            if let position = AXValueCreate(.cgPoint, &origin) {
+                AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+            }
+        }
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(systemSettings, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
+    private static func running() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    }
+
+    /// The window System Settings shows the pane in: its main window, and the first one
+    /// if it has none marked.
+    private static func window(of app: AXUIElement) -> AXUIElement? {
+        for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+            if let window = element(app, attribute) { return window }
+        }
+        guard let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        return windows.first
+    }
+
+    /// A window's frame, taken from the AX layer in Quartz's space: the same space the
+    /// position is written back in.
+    private static func frame(of window: AXUIElement) -> NSRect? {
+        guard let position = axValue(window, kAXPositionAttribute),
+              let size = axValue(window, kAXSizeAttribute)
+        else { return nil }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(position, .cgPoint, &origin), AXValueGetValue(size, .cgSize, &extent) else {
+            return nil
+        }
+        return NSRect(origin: origin, size: extent)
+    }
+
+    private static func element(_ app: AXUIElement, _ attribute: String) -> AXUIElement? {
+        guard let value = value(app, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return unsafeDowncast(value, to: AXUIElement.self)
+    }
+
+    private static func axValue(_ window: AXUIElement, _ attribute: String) -> AXValue? {
+        guard let value = value(window, attribute), CFGetTypeID(value) == AXValueGetTypeID() else {
+            return nil
+        }
+        return unsafeDowncast(value, to: AXValue.self)
+    }
+
+    /// The AX attribute's value, untyped: `AXUIElementCopyAttributeValue` speaks
+    /// `CFTypeRef`, and each caller knows the type it asked for.
+    private static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &result) == .success else {
+            return nil
+        }
+        return result
+    }
+
+    /// The screen a new window belongs on: the one the pointer is on.
+    private static var screenHoldingPointer: NSScreen? {
+        let pointer = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(pointer) }
+    }
+}

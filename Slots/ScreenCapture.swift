@@ -100,24 +100,19 @@ enum ScreenCapture {
         return Captured(image: image, points: frame.size)
     }
 
+    /// Whether Slots may read other apps' windows, which is what Screen Recording
+    /// allows. The permission is granted per signed build, never per launch.
+    ///
+    /// `SCShareableContent` is the check: `CGPreflightScreenCaptureAccess` caches the
+    /// value it read at launch, so it keeps saying no after a grant until a relaunch.
+    /// Slots never asks for the permission itself; the user grants it by dragging the
+    /// app into System Settings.
+    static func hasAccess() async -> Bool {
+        (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
+    }
+
     /// Pixels per point of the display holding an AppKit screen point.
     private static func scale(at point: CGPoint) -> CGFloat {
         NSScreen.screens.first { $0.frame.contains(point) }?.backingScaleFactor ?? 1
-    }
-}
-
-/// Screen Recording is granted per signed build, never per launch. A capture
-/// without it asks once and stops; the full permission UX is a later item.
-@MainActor
-enum ScreenRecording {
-    private static var asked = false
-
-    static func isGranted() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        if !asked {
-            asked = true
-            CGRequestScreenCaptureAccess()
-        }
-        return false
     }
 }
