@@ -1,6 +1,7 @@
 import AppKit
 import SlotsKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The palette's panel: the Slot chips across the top, the viewed Slot's Shots in a flat
 /// narrowing stack on the left, the large view of the selected Shot with its Comment under it,
@@ -48,6 +49,17 @@ struct PaletteView: View {
             height: palette.panelSize.height,
             alignment: .topLeading
         )
+        // A chip's drag carries the Slot's files, one item per Shot (spec 24, stories 110, 121),
+        // and a card's carries the Shot's, so the file is rendered only when a drop reads it.
+        .dragContainer(for: SlotDragFile.self) { slotNumbers in
+            slotNumbers.first.map(palette.slotDragFiles) ?? []
+        }
+        .dragContainer(for: ShotDragFile.self) { shotIDs in
+            palette.shotDragFiles(shotIDs)
+        }
+        .onDragSessionUpdated { palette.dragSessionUpdated($0) }
+        // The panel takes its own Shot drags and no other app's drag.
+        .onDrop(of: [.png, .fileURL], delegate: PaletteDropTarget(palette: palette))
     }
 
     // MARK: - The glass
@@ -105,6 +117,9 @@ struct PaletteView: View {
             } else {
                 Button { palette.viewSlot(slot) } label: { chipBody(slot) }
                     .buttonStyle(.plain)
+                    // A chip dragged out of Slots carries its Slot's files; an empty Slot has
+                    // none, so its chip never starts a drag (spec 24, stories 113, 121).
+                    .draggable(containerItemID: slot)
             }
         }
         .contextMenu { slotMenu(slot) }
@@ -115,6 +130,10 @@ struct PaletteView: View {
     /// (spec 24, story 99).
     private func chipBody(_ slot: Int) -> some View {
         let isCurrent = slot == palette.currentSlot
+        let isDropTarget = palette.dropTarget == .chip(slot)
+        let fill = isDropTarget
+            ? Color.accentColor.opacity(0.35)
+            : isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05)
         return HStack(spacing: 5) {
             Text("\(slot)")
                 .font(.system(size: 11, weight: .semibold))
@@ -132,7 +151,7 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+                .fill(fill)
         }
         .contentShape(Rectangle())
     }
@@ -205,7 +224,7 @@ struct PaletteView: View {
         let frame = palette.stack.frame(at: distance)
         let index = palette.selectedIndex + distance
         let id = palette.shots.indices.contains(index) ? palette.shots[index] : nil
-        return thumbnail(for: id)
+        let card = thumbnail(for: id)
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous))
             .overlay {
@@ -217,9 +236,19 @@ struct PaletteView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { palette.selectCard(at: distance) }
-            .contextMenu { if let id { shotMenu(id) } }
-            .help(distance == 0 ? "Selected Shot" : "Select this Shot")
-            .position(x: frame.midX, y: frame.midY)
+        return Group {
+            if let id {
+                // A card dragged within the stack reorders it; dragged out of Slots it is the
+                // Shot's PNG, read only if a drop asks for it (spec 24, stories 96, 121).
+                card
+                    .draggable(containerItemID: id)
+            } else {
+                card
+            }
+        }
+        .contextMenu { if let id { shotMenu(id) } }
+        .help(distance == 0 ? "Selected Shot" : "Select this Shot")
+        .position(x: frame.midX, y: frame.midY)
     }
 
     /// One Shot's image, or a placeholder while it loads or when the Shot is not there.
@@ -249,7 +278,7 @@ struct PaletteView: View {
                 .multilineTextAlignment(.center)
                 .frame(width: frame.width - 32, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
-        } else if let image = palette.image {
+        } else if let image = palette.image, let id = palette.selectedShot {
             Image(decorative: image, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -257,7 +286,10 @@ struct PaletteView: View {
                 .clipShape(
                     RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous)
                 )
-                .contextMenu { if let id = palette.selectedShot { shotMenu(id) } }
+                // The large view is the Shot too: dragged onto a chip it moves, dragged out of
+                // Slots it is Copy's PNG (spec 24, stories 97, 121).
+                .draggable(containerItemID: id)
+                .contextMenu { shotMenu(id) }
                 .position(x: frame.midX, y: frame.midY)
         } else {
             // The Shot's image is on its way: the room it takes stays empty rather than
@@ -422,6 +454,20 @@ struct PaletteView: View {
             .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)
     }
+}
+
+/// The panel's drop target: another app's drag is not the panel's own, so it is refused here, and
+/// never reaches the panel's glass (spec 24, stories 96–97, 121).
+///
+/// Where one of the panel's own Shots lands is not decided here: macOS 26 hands an in-app drag to
+/// the drag session and not to this delegate, so the panel reads the target while the drag is in
+/// flight and lands it when the session says it ended.
+private struct PaletteDropTarget: DropDelegate {
+    let palette: Palette
+
+    func validateDrop(info: DropInfo) -> Bool { palette.isDraggingShot }
+
+    func performDrop(info: DropInfo) -> Bool { palette.isDraggingShot }
 }
 
 /// A Slot's name while it is being renamed: a plain field on its chip, `↩` to keep the name and
