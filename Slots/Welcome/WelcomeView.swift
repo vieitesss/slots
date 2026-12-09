@@ -22,20 +22,15 @@ struct WelcomeView: View {
     }
 
     /// The card's content size, fixed so no step can change it (spec 24, First launch).
-    private static let size = CGSize(width: 400, height: 300)
-    private static let cornerRadius: CGFloat = 22
+    static let size = CGSize(width: 400, height: 300)
+    static let cornerRadius: CGFloat = 22
 
     @State private var step: Step = .permissions
     /// Which Hotkey recorder is listening, if any: one at a time.
     @State private var recording: HotkeyAction?
-    @State private var loginItem = LoginItem()
-    /// Whether Open at login has had its default. It is applied once, so a user who turns
-    /// it off keeps it off when stepping back and forward.
-    @State private var didApplyLoginDefault = false
-
-    /// The card's flight into the Menu bar icon, which is where Done sends it.
-    @State private var isCollapsing = false
-    @State private var collapseOffset: CGSize = .zero
+    /// Open at login as step 3 shows it: on by default (story 137). It is the user's
+    /// answer and not macOS's state, because only Done registers the login item.
+    @State private var openAtLogin = true
 
     private var hotkeys: Hotkeys { .shared }
     private var permissions: Permissions { .shared }
@@ -50,14 +45,8 @@ struct WelcomeView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .background(WindowReader { WelcomeWindow.adopt($0) })
-        .scaleEffect(isCollapsing ? 0.08 : 1)
-        .offset(collapseOffset)
-        .opacity(isCollapsing ? 0 : 1)
-        // A click during the flight must not land on the card.
-        .allowsHitTesting(!isCollapsing)
         .task { await permissions.refresh() }
         .onChange(of: step) { _, newStep in
-            applyLoginItemDefault(for: newStep)
             if newStep == .permissions {
                 Task { await permissions.refresh() }
             }
@@ -103,7 +92,7 @@ struct WelcomeView: View {
                 .frame(width: proxy.size.width, alignment: .top)
                 Group {
                     if step == .openAtLogin {
-                        OpenAtLoginStep(loginItem: loginItem)
+                        OpenAtLoginStep(isOn: $openAtLogin)
                     }
                 }
                 .frame(width: proxy.size.width, alignment: .top)
@@ -162,24 +151,18 @@ struct WelcomeView: View {
         step = next
     }
 
-    /// Open at login is on by default when its step first shows (story 137).
-    private func applyLoginItemDefault(for newStep: Step) {
-        guard newStep == .openAtLogin, !didApplyLoginDefault else { return }
-        didApplyLoginDefault = true
-        guard !loginItem.isOn else { return }
-        loginItem.set(true)
-    }
-
-    /// Done: the flag first, so a relaunch never reopens the card, then the collapse into
-    /// the Menu bar icon (stories 138–139).
+    /// Done: the flag first, so a relaunch never reopens the card; then the login item the
+    /// user confirmed; then the collapse into the Menu bar icon (stories 137–139).
     private func done() {
         WelcomeState.markFinished()
-        collapseOffset = WelcomeWindow.collapseOffset()
-        withAnimation(.easeIn(duration: 0.25)) { isCollapsing = true }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
-            WelcomeWindow.window?.close()
+        // Only Done commits Open at login, and only when the answer differs from what macOS
+        // has: closing the card or quitting on step 3 registers nothing. `set` keeps a
+        // failure in `error` and re-reads what macOS holds, so setup still finishes.
+        let loginItem = LoginItem()
+        if openAtLogin != loginItem.isOn {
+            loginItem.set(openAtLogin)
         }
+        WelcomeWindow.finish()
     }
 }
 

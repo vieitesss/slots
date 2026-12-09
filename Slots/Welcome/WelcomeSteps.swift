@@ -89,23 +89,24 @@ struct ShortcutsStep: View {
     }
 }
 
-/// Step 3: Open at login, on by default when the step first shows, and Done.
+/// Step 3: Open at login, on by default, and Done.
+///
+/// The switch holds the answer and nothing else does: Done is what registers or
+/// unregisters the login item, so closing the card on this step leaves macOS untouched.
 struct OpenAtLoginStep: View {
-    let loginItem: LoginItem
+    /// The answer Done commits.
+    @Binding var isOn: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsRow(
                 "Open at login",
-                detail: loginItem.error ?? "Slots is there after a restart."
+                detail: "Slots is there after a restart."
             ) {
-                Toggle("Open at login", isOn: Binding(
-                    get: { loginItem.isOn },
-                    set: { loginItem.set($0) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                Toggle("Open at login", isOn: $isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
             }
             Spacer(minLength: 0)
         }

@@ -32,8 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let preview = Preview(store: store, stage: stage)
         // A filed Shot flies into the Menu bar icon, which is the status item.
         preview.iconFrame = { [weak self] in self?.iconFrame }
-        // Done collapses the welcome card into the same icon.
+        // Done collapses the welcome card into the same icon, on the same Stage, and the
+        // icon holds its tray glyph while the card lands.
         WelcomeWindow.iconFrame = { [weak self] in self?.iconFrame }
+        WelcomeWindow.stage = stage
+        WelcomeWindow.onFiling = { [weak self] in self?.showTrayGlyph() }
         preview.onFiling = { [weak self] in self?.showTrayGlyph() }
         // A click on the Preview's image hands the Shot to the editor, starting from where
         // the card and its Shot are.

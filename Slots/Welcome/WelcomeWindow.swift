@@ -16,16 +16,27 @@ enum WelcomeWindow {
         opener = open
         guard waitsForOpener else { return }
         waitsForOpener = false
-        open()
+        show()
     }
 
     /// Opens the card, which is what a launch without the first-launch flag does.
     static func open() {
-        guard let opener else {
+        guard opener != nil else {
             waitsForOpener = true
             return
         }
-        opener()
+        show()
+    }
+
+    /// Opens the scene, with the place the card takes on this open.
+    ///
+    /// The scene remembers the frame its window last had and puts it back as the card comes
+    /// up, which is after the card is placed, so the card keeps no place of its own: it is
+    /// centred on every open (spec 24, First launch; story 132).
+    private static func show() {
+        UserDefaults.standard.removeObject(forKey: "NSWindow Frame \(id)")
+        needsCentering = true
+        opener?()
     }
 
     /// The window SwiftUI made for the scene, kept weak: closing the card ends the scene.
@@ -33,6 +44,19 @@ enum WelcomeWindow {
     /// The Menu bar icon's frame in screen space, when there is one; set by `AppDelegate`,
     /// which owns the status item.
     static var iconFrame: (() -> NSRect?)?
+    /// The Stage the card's flight is drawn on, which is the one a filed Shot flies on:
+    /// set by `AppDelegate` beside `iconFrame`.
+    static var stage: Stage?
+    /// Runs when Done starts the flight, so the Menu bar icon holds its tray glyph while
+    /// the card lands, as it does for a filed Shot.
+    static var onFiling: (() -> Void)?
+
+    /// Whether this open still has to be placed. The card is centred once per open, so a
+    /// drag by the glass is kept instead of being undone by the next layout.
+    private static var needsCentering = true
+    /// Whether the card still takes its centre, and the watch on its moves while it does.
+    private static var centersItself = false
+    private static var centeringObservers: [any NSObjectProtocol] = []
 
     /// Makes the card's window the card's own: clear, so the glass has the desktop behind
     /// it, with no title bar and draggable by the glass.
@@ -41,6 +65,62 @@ enum WelcomeWindow {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
+        // `adopt` reports again on every layout, so the card is placed on the first one
+        // only: a card the user dragged stays where it was put.
+        guard needsCentering else { return }
+        needsCentering = false
+        centerWhenOnScreen(window)
+    }
+
+    /// Centres the card on screen, once per open (spec 24, First launch; story 132).
+    ///
+    /// The scene makes the window and AppKit places it — the restored frame, then its own
+    /// idea of a new window — and it can do either after the card is already up, so the
+    /// centre is taken again on every move until the glass is dragged. A drag is the user's:
+    /// from then on the card stays where they put it.
+    private static func centerWhenOnScreen(_ window: NSWindow) {
+        stopCentering()
+        centersItself = true
+        // `willMove` is the user dragging the window: a move Slots makes itself does not post
+        // it, so it is the one signal that ends the centring.
+        centeringObservers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.willMoveNotification,
+            object: window,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in stopCentering() }
+        })
+        centeringObservers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: window,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in center(window) }
+        })
+        center(window)
+    }
+
+    /// Centres the card's content on the screen.
+    private static func center(_ window: NSWindow) {
+        guard centersItself else { return }
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        // The window carries the card's chrome above its content, so the content is what is
+        // centred and the window follows it.
+        let visible = screen.visibleFrame
+        let content = window.contentLayoutRect
+        window.setFrameOrigin(NSPoint(
+            x: visible.midX - content.midX,
+            y: visible.midY - content.midY
+        ))
+    }
+
+    /// Stops keeping the card centred: the window has been taken by the user, or is going.
+    private static func stopCentering() {
+        centersItself = false
+        for observer in centeringObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        centeringObservers = []
     }
 
     /// Brings the card back in front of System Settings after a grant: the flow leaves
@@ -50,15 +130,16 @@ enum WelcomeWindow {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// How far the Menu bar icon is from the card's centre, in the card's own coordinates,
-    /// which is the direction Done collapses toward. The screen's y grows up and a view's
-    /// grows down, so the height changes sign.
-    static func collapseOffset() -> CGSize {
-        guard let window, let icon = iconFrame?() else { return .zero }
-        let card = window.frame
-        return CGSize(
-            width: icon.midX - card.midX,
-            height: card.midY - icon.midY
-        )
+    /// Done ends the card: it flies into the Menu bar icon when there is one to land in,
+    /// and closes when there is not (stories 138–139).
+    static func finish() {
+        guard let window else { return }
+        stopCentering()
+        guard let icon = iconFrame?() else {
+            window.close()
+            return
+        }
+        onFiling?()
+        WelcomeCollapse.fly(window, into: icon, on: stage)
     }
 }
