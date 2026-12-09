@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The pending end of the tray glyph, cancelled when a new file replaces it.
     private var trayGlyph: Task<Void, Never>?
     private var hotkeys: Hotkeys?
+    /// The pending click, while it awaits the permission read that builds the menu.
+    private var clickTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store: Store
@@ -83,26 +85,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`, with an
-    /// orange dot while Screen Recording is missing. The dot is read here, inside the
-    /// tracking, so a grant that comes or goes redraws the icon.
+    /// orange dot while Screen Recording is missing. Both values are read here, before
+    /// the tray glyph has any say, so a grant that comes or goes redraws the icon in every
+    /// case.
     private func trackCurrentSlot() {
         guard let store else { return }
         withObservationTracking {
-            showCurrentSlot(store.library.currentSlot)
+            let slot = store.library.currentSlot
+            let needsAttention = !Permissions.shared.screenRecording
+            showCurrentSlot(slot, needsAttention: needsAttention)
         } onChange: { [weak self] in
             // Fires before the write lands; re-reading on the next main-actor turn sees it.
             Task { @MainActor in self?.trackCurrentSlot() }
         }
     }
 
-    private func showCurrentSlot(_ slot: Int) {
-        // The tray glyph holds the icon while a filed Shot settles into it; it puts the
-        // Current Slot back itself.
+    private func showCurrentSlot(_ slot: Int, needsAttention: Bool) {
+        // The tray glyph holds the icon while a filed Shot settles into it, and comes back
+        // here when it ends.
         guard !isShowingTray else { return }
-        statusItem?.button?.image = MenuBarIcon.slot(
-            slot,
-            needsAttention: !Permissions.shared.screenRecording
-        )
+        statusItem?.button?.image = MenuBarIcon.slot(slot, needsAttention: needsAttention)
     }
 
     /// The Menu bar icon's frame in screen space, which is where a filed Shot flies.
@@ -123,20 +125,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             isShowingTray = false
-            if let slot = store?.library.currentSlot {
-                showCurrentSlot(slot)
-            }
+            // The same read that drew the glyph draws the Current Slot, so a grant that
+            // came during the 600 ms is tracked again.
+            trackCurrentSlot()
         }
     }
 
     @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
         let isSecondaryClick = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
+        // One click is pending at a time: a second one while the read is in flight is
+        // dropped, so two menus can never queue one behind the other.
+        guard clickTask == nil else { return }
         // A click is one of the moments Slots reads the permissions again, so the dot and
         // the Allow… item follow a grant the user just made. The menu is built after the
         // read, so it never offers to allow a permission that is already on.
-        Task {
+        clickTask = Task {
             await Permissions.shared.refresh()
+            clickTask = nil
             // A left click opens the palette once it exists.
             guard isSecondaryClick else { return }
             let menu = makeMenu()
