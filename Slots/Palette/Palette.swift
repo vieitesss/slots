@@ -621,56 +621,24 @@ final class Palette {
     /// Copy, from the Shot's menu: the flattened image and its Comment band. The panel closes
     /// with it, as it does for every copy (spec 24, story 43).
     func copy(_ id: Shot.ID) {
-        writeComment()
-        let screen = self.screen
-        Task {
-            do {
-                try await store.copy(id)
-            } catch {
-                report(error, doing: "copy Shot \(id.uuidString)")
-                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
-                return
-            }
-            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
-        }
-        close()
+        performCopy(.image, doing: "copy Shot \(id.uuidString)") { try await self.store.copy(id) }
     }
 
     /// Copy Image, from the Shot's menu: the flattened image with no band (spec 24, story 108).
     /// The panel closes with it.
     func copyImage(_ id: Shot.ID) {
-        writeComment()
-        let screen = self.screen
-        Task {
-            do {
-                try await store.copyImage(id)
-            } catch {
-                report(error, doing: "copy the image of Shot \(id.uuidString)")
-                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
-                return
-            }
-            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
+        performCopy(.image, doing: "copy the image of Shot \(id.uuidString)") {
+            try await self.store.copyImage(id)
         }
-        close()
     }
 
     /// Copy Comment, from the Shot's menu: the Comment as plain text (spec 24, story 109). The
     /// panel closes with it.
     func copyComment(_ id: Shot.ID) {
         guard canCopyComment(id) else { return }
-        writeComment()
-        let screen = self.screen
-        Task {
-            do {
-                try await store.copyComment(id)
-            } catch {
-                report(error, doing: "copy the Comment of Shot \(id.uuidString)")
-                stage.showCopyNotice(CopyTarget.comment.notice(didCopy: false), on: screen)
-                return
-            }
-            stage.showCopyNotice(CopyTarget.comment.notice(didCopy: true), on: screen)
+        performCopy(.comment, doing: "copy the Comment of Shot \(id.uuidString)") {
+            try await self.store.copyComment(id)
         }
-        close()
     }
 
     /// Whether a Shot has a Comment, so its Copy Comment is offered (spec 24, story 109).
@@ -709,36 +677,38 @@ final class Palette {
     /// Copy Slot, from the chip's menu (spec 24, story 110). The panel closes with it.
     func copySlot(_ slot: Int) {
         guard hasShots(slot) else { return }
-        writeComment()
-        let screen = self.screen
-        let images = shotCount(in: slot)
-        Task {
-            do {
-                try await store.copySlot(slot)
-            } catch {
-                report(error, doing: "copy Slot \(slot)")
-                stage.showCopyNotice(CopyTarget.slot(images).notice(didCopy: false), on: screen)
-                return
-            }
-            stage.showCopyNotice(CopyTarget.slot(images).notice(didCopy: true), on: screen)
+        performCopy(.slot(shotCount(in: slot)), doing: "copy Slot \(slot)") {
+            try await self.store.copySlot(slot)
         }
-        close()
     }
 
     /// Copy Slot Comments, from the chip's menu (spec 24, story 111). The panel closes with it.
     func copySlotComments(_ slot: Int) {
         guard canCopySlotComments(slot) else { return }
+        performCopy(.slotComments, doing: "copy the Comments of Slot \(slot)") {
+            try await self.store.copySlotComments(slot)
+        }
+    }
+
+    /// Runs one copy the one way every copy goes: the Comment still being typed lands first, the
+    /// Store's call runs, a failure is reported, either way the pill says what happened on the
+    /// screen the palette was on, and the panel closes as the copy leaves (spec 24, Copy).
+    private func performCopy(
+        _ target: CopyTarget,
+        doing action: String,
+        _ work: @escaping () async throws -> Void
+    ) {
         writeComment()
         let screen = self.screen
         Task {
             do {
-                try await store.copySlotComments(slot)
+                try await work()
             } catch {
-                report(error, doing: "copy the Comments of Slot \(slot)")
-                stage.showCopyNotice(CopyTarget.slotComments.notice(didCopy: false), on: screen)
+                report(error, doing: action)
+                stage.showCopyNotice(target.notice(didCopy: false), on: screen)
                 return
             }
-            stage.showCopyNotice(CopyTarget.slotComments.notice(didCopy: true), on: screen)
+            stage.showCopyNotice(target.notice(didCopy: true), on: screen)
         }
         close()
     }
