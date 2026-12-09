@@ -53,6 +53,9 @@ final class Palette {
     private let store: Store
     private let stage: Stage
     private let hotkeys: Hotkeys
+    /// The Menu bar icon's rect in AppKit's screen space. A click there is Slots' own — the icon
+    /// toggles the palette — so it is not the outside click that closes it (spec 24, story 82).
+    var menuBarIconFrame: (() -> CGRect?)?
     /// The palette's claim on the stage. Another surface taking the stage closes it.
     private let owner = Stage.Owner()
     private var timer: Timer?
@@ -64,6 +67,8 @@ final class Palette {
     private var scrollMonitor: Any?
     /// Which large-view load is the newest: one that arrives after a newer one is dropped.
     private var loadGeneration = 0
+    /// Which watch for Shots filed while the panel is open is the current one.
+    private var shotsGeneration = 0
 
     init(store: Store, stage: Stage, hotkeys: Hotkeys = .shared) {
         self.store = store
@@ -139,6 +144,7 @@ final class Palette {
         startPolling()
         startMonitors()
         loadImages()
+        trackShots()
     }
 
     /// `Esc` and a click outside: the panel goes and the keys go back to the app in front.
@@ -166,6 +172,7 @@ final class Palette {
         image = nil
         scrolling = PaletteScrolling()
         loadGeneration += 1
+        shotsGeneration += 1
     }
 
     // MARK: - The keys
@@ -279,14 +286,34 @@ final class Palette {
         CGPoint(x: point.x - screen.frame.minX, y: screen.frame.maxY - point.y)
     }
 
+    /// The panel's frame in AppKit's screen space, which is where a click is read.
+    private var panelScreenFrame: CGRect {
+        guard let screen else { return .zero }
+        return CGRect(
+            x: screen.frame.minX + panelFrame.minX,
+            y: screen.frame.maxY - panelFrame.maxY,
+            width: panelFrame.width,
+            height: panelFrame.height
+        )
+    }
+
     private func startMonitors() {
         // The panel takes the mouse only over itself, so a click outside is another app's: it is
-        // seen through a global monitor, which needs no permission for mouse events. Slots' own
-        // windows — the Menu bar icon and the panel — never reach it.
+        // seen through a global monitor, which needs no permission for mouse events. The one
+        // click of Slots' own that reaches it is on the Menu bar icon, whose own action toggles
+        // the palette, so it is left to that action (spec 24, story 82).
         clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let closes = PaletteLayout.clickCloses(
+                    at: NSEvent.mouseLocation,
+                    panel: self.panelScreenFrame,
+                    icon: self.menuBarIconFrame?()
+                )
+                if closes { self.close() }
+            }
         }
         // Scrolling over the stack moves the selection. The panel is the window under the
         // pointer, so its scroll arrives here first and is swallowed when the stack uses it.
@@ -322,6 +349,27 @@ final class Palette {
     }
 
     // MARK: - Images
+
+    /// Loads the images for a Shot filed after the panel opened: an evicted Preview or editor
+    /// files its Shot once the palette has the stage, which is after `loadImages()` already ran
+    /// (spec 24, story 103).
+    private func trackShots() {
+        shotsGeneration += 1
+        observeShots(generation: shotsGeneration)
+    }
+
+    private func observeShots(generation: Int) {
+        withObservationTracking {
+            _ = shots
+        } onChange: { [weak self] in
+            // Fires before the write lands; re-reading on the next main-actor turn sees it.
+            Task { @MainActor in
+                guard let self, self.isOpen, generation == self.shotsGeneration else { return }
+                self.loadImages()
+                self.observeShots(generation: generation)
+            }
+        }
+    }
 
     /// Loads the images the panel shows: the stack's cards, and the large view at a size worth
     /// checking.

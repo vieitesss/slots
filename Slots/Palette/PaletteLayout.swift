@@ -135,6 +135,19 @@ enum PaletteLayout {
         )
     }
 
+    /// Whether a click closes the panel: one outside the glass does, except on the Menu bar icon,
+    /// whose own click toggles the palette (spec 24, stories 81–83).
+    ///
+    /// That click reaches the palette on its way down, before the icon's action toggles on the
+    /// way up, so closing here would make one click close and then re-open.
+    ///
+    /// Every rect and point is in the same space — AppKit's screen space, where the pointer is
+    /// read.
+    static func clickCloses(at point: CGPoint, panel: CGRect, icon: CGRect?) -> Bool {
+        guard !panel.contains(point) else { return false }
+        return !(icon?.contains(point) ?? false)
+    }
+
     /// Which screen a point in AppKit's screen space is on: the one that holds it, or the
     /// nearest one when it sits in a gap between displays.
     ///
@@ -199,14 +212,24 @@ struct PaletteStack: Equatable {
     }
 
     /// The distances the stack draws, farthest first, so each card covers the one behind it and
-    /// the selected Shot is on top. `above` and `below` are the Shots that exist on each side.
-    func drawOrder(above: Int, below: Int) -> [Int] {
+    /// the front one is on top. `above` and `below` are the Shots that exist on each side.
+    ///
+    /// `hovered` is the card the pointer brings forward: it is drawn last, at full size, and the
+    /// rest are layered by their distance from it rather than from the selection, so the cards
+    /// between it and the selection fall behind it (spec 24, Palette, pointer).
+    func drawOrder(above: Int, below: Int, hovered: Int? = nil) -> [Int] {
+        let front = hovered ?? 0
+        let reach = min(Self.reach, max(above, below))
         var order: [Int] = []
-        for step in stride(from: min(Self.reach, max(above, below)), through: 1, by: -1) {
-            if step <= above { order.append(-step) }
-            if step <= below { order.append(step) }
+        // Every card on the same ring around the front one is drawn in the same pass, from the
+        // farthest ring inwards, so the ones nearer it cover the ones farther away.
+        for step in stride(from: max(reach + front, reach - front), through: 1, by: -1) {
+            let before = front - step
+            let after = front + step
+            if before >= -above, before >= -reach { order.append(before) }
+            if after <= below, after <= reach { order.append(after) }
         }
-        order.append(0)
+        order.append(front)
         return order
     }
 

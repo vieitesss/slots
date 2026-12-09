@@ -95,18 +95,19 @@ struct PaletteView: View {
     // MARK: - The stack
 
     /// The viewed Slot's Shots, the selected one centred and each step away smaller and behind.
-    /// The card under the pointer comes forward over the rest, at full size; it is drawn after
-    /// them, so it is on top, and it keeps the resting centre the pointer was read against.
-    @ViewBuilder
+    /// The card under the pointer comes forward in place, at full size: it is drawn last, and the
+    /// rest are layered by their distance from it (spec 24, Palette, pointer).
     private var cards: some View {
         let geometry = palette.stack
         let index = palette.selectedIndex
         let count = palette.shots.count
-        ForEach(geometry.drawOrder(above: index, below: count - index - 1), id: \.self) { distance in
-            card(distance, size: geometry.size(at: distance))
-        }
-        if let hovered = palette.hovered, hovered != 0 {
-            card(hovered, size: geometry.card)
+        let hovered = palette.hovered
+        let order = geometry.drawOrder(above: index, below: count - index - 1, hovered: hovered)
+        return ForEach(order, id: \.self) { distance in
+            card(
+                distance,
+                size: distance == hovered ? geometry.card : geometry.size(at: distance)
+            )
         }
     }
 

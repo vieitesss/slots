@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.start()
         self.hotkeys = hotkeys
         palette = Palette(store: store, stage: stage, hotkeys: hotkeys)
+        // A click on the icon is Slots' own: the palette reads the icon's rect so that click
+        // toggles it rather than counting as an outside click that closes it.
+        palette?.menuBarIconFrame = { [weak self] in self?.iconButtonFrame }
 
         // Permissions only move on a read, so the moments they can have moved are the
         // moments Slots reads again. No timer: another app coming to the front covers a
@@ -131,6 +134,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Menu bar icon's frame in screen space, which is where a filed Shot flies.
     private var iconFrame: NSRect? {
         statusItem?.button?.window?.frame
+    }
+
+    /// The Menu bar icon's own rect in screen space, which is the part a click lands on: the
+    /// button's bounds are the icon, wherever the status bar draws it.
+    private var iconButtonFrame: NSRect? {
+        guard let button = statusItem?.button else { return nil }
+        return button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
     }
 
     /// Shows a tray glyph while a filed Shot lands, then puts the Current Slot back, so
@@ -293,9 +303,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The screen a point is on, which is the one a surface opens on: the pointer's, or the menu
-    /// bar the pointer clicked.
+    /// bar the pointer clicked. `PaletteLayout` owns the rule, so a point in a gap between
+    /// displays opens on the nearest screen (spec 24, story 84).
     private func screen(containing point: CGPoint) -> NSScreen? {
-        NSScreen.screens.first { $0.frame.contains(point) }
+        let screens = NSScreen.screens
+        guard let index = PaletteLayout.screenIndex(containing: point, screens: screens.map(\.frame))
+        else { return nil }
+        return screens[index]
     }
 
     @objc private func quit(_ sender: Any?) {
