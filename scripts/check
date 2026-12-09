@@ -4,7 +4,9 @@
 # Each worktree builds into its own DerivedData, so parallel worktrees never share one.
 set -uo pipefail
 
-root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+# From the script's own path, not git: a hook runs with GIT_DIR set, and git would then take the
+# current folder for the work tree.
+root=$(cd "$(dirname "$0")/.." && pwd)
 dd="/tmp/slots-dd-$(basename "$root")"
 log="$dd.build.log"
 
