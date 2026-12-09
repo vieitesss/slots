@@ -1058,7 +1058,9 @@ final class Editor {
 
     /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
     func copy() {
-        guard phase == .editing else { return }
+        // A sheet still arriving copies too: `⌘C` runs Copy and Done, and the copy must not be
+        // the one thing the flight swallows.
+        guard !isLeaving, !isEnded else { return }
         // A mark being typed in lands first: what is copied is what is shown.
         finishText()
         // A Comment typed in the last 300 ms is still on its way to the Store, and Copy reads the
@@ -1071,6 +1073,16 @@ final class Editor {
                 report(error, doing: "copy Shot \(shotID.uuidString)")
             }
         }
+    }
+
+    /// `⌘C`: Copy the Shot as the editor shows it, then Done, so the sheet files the Shot and
+    /// leaves as Done does (spec 24, stories 41, 68).
+    func copyAndDone() {
+        guard !isLeaving, !isEnded else { return }
+        // Done applies the box first, so Copy copies what Done files and not what it replaces.
+        applyCrop()
+        copy()
+        done()
     }
 
     // MARK: - Ending
@@ -1248,6 +1260,13 @@ final class Editor {
 
     // MARK: - Keys
 
+    /// Whether the text the keys would type into holds a selection: the Comment's text view, or a
+    /// mark's field, with letters picked out. Those letters are its own `⌘C`'s.
+    private var hasSelectedText: Bool {
+        guard let field = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        return field.selectedRange().length > 0
+    }
+
     /// The keys the sheet answers to. Everything else goes where it would have gone.
     func handleKey(_ event: NSEvent) -> Bool {
         guard !isLeaving else { return false }
@@ -1274,6 +1293,15 @@ final class Editor {
             // have gone.
             guard isNewShot else { return false }
             pick(slot)
+            return true
+        }
+        // `⌘C` copies the Shot and closes the editor, the Comment in it as the sheet shows it:
+        // a text being typed in keeps `⌘C` while it has a selection, as it keeps `⌘Z`
+        // (spec 24, stories 41, 68).
+        if flags == .command, event.keyCode == UInt16(kVK_ANSI_C) {
+            let state = EditorKeyState(hasSelectedText: hasSelectedText)
+            guard EditorKeyRules.action(for: .copy, in: state) == .copyAndDone else { return false }
+            copyAndDone()
             return true
         }
         // `⌘Z` and `⇧⌘Z` are the session's one stack, in the Comment too: its typing reaches that
