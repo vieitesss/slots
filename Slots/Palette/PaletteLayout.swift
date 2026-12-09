@@ -259,15 +259,19 @@ enum PaletteLayout {
 
     /// What a drag landing at `point` in the panel's coordinates is dropped on (spec 24, stories
     /// 96–97): a Slot's chip, or the place in the stack the point means. Anywhere else in the
-    /// panel is no target at all.
+    /// panel is no target at all, and neither is the chip of the Slot the dragged Shot already
+    /// lives in, which the drop would not change (spec 24, story 97).
     static func dropSpot(
         at point: CGPoint,
         stack: PaletteStack,
         selected: Int,
         count: Int,
+        draggedSlot: Int,
         showingBanner banner: Bool = false
     ) -> PaletteDropSpot? {
-        if let slot = chip(at: point, showingBanner: banner) { return .chip(slot) }
+        if let slot = chip(at: point, showingBanner: banner) {
+            return slot == draggedSlot ? nil : .chip(slot)
+        }
         guard stackFrame(showingBanner: banner).contains(point) else { return nil }
         return .stack(stack.dropIndex(at: point, selected: selected, count: count))
     }

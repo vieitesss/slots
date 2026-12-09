@@ -220,7 +220,7 @@ struct PaletteView: View {
         let frame = palette.stack.frame(at: distance)
         let index = palette.selectedIndex + distance
         let id = palette.shots.indices.contains(index) ? palette.shots[index] : nil
-        return thumbnail(for: id)
+        let card = thumbnail(for: id)
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous))
             .overlay {
@@ -232,12 +232,20 @@ struct PaletteView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { palette.selectCard(at: distance) }
-            // A card dragged within the stack reorders it; dragged out of Slots it is the Shot's
-            // PNG (spec 24, stories 96, 121).
-            .onDrag { id.map(palette.dragOut) ?? NSItemProvider() }
-            .contextMenu { if let id { shotMenu(id) } }
-            .help(distance == 0 ? "Selected Shot" : "Select this Shot")
-            .position(x: frame.midX, y: frame.midY)
+        return Group {
+            if let id {
+                // A card dragged within the stack reorders it; dragged out of Slots it is the
+                // Shot's PNG, read only if a drop asks for it (spec 24, stories 96, 121).
+                card
+                    .draggable(palette.shotDragFile(id))
+                    .onDragSessionUpdated { palette.dragSessionUpdated($0.phase) }
+            } else {
+                card
+            }
+        }
+        .contextMenu { if let id { shotMenu(id) } }
+        .help(distance == 0 ? "Selected Shot" : "Select this Shot")
+        .position(x: frame.midX, y: frame.midY)
     }
 
     /// One Shot's image, or a placeholder while it loads or when the Shot is not there.
@@ -267,7 +275,7 @@ struct PaletteView: View {
                 .multilineTextAlignment(.center)
                 .frame(width: frame.width - 32, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
-        } else if let image = palette.image {
+        } else if let image = palette.image, let id = palette.selectedShot {
             Image(decorative: image, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -277,8 +285,9 @@ struct PaletteView: View {
                 )
                 // The large view is the Shot too: dragged onto a chip it moves, dragged out of
                 // Slots it is Copy's PNG (spec 24, stories 97, 121).
-                .onDrag { palette.selectedShot.map(palette.dragOut) ?? NSItemProvider() }
-                .contextMenu { if let id = palette.selectedShot { shotMenu(id) } }
+                .draggable(palette.shotDragFile(id))
+                .onDragSessionUpdated { palette.dragSessionUpdated($0.phase) }
+                .contextMenu { shotMenu(id) }
                 .position(x: frame.midX, y: frame.midY)
         } else {
             // The Shot's image is on its way: the room it takes stays empty rather than
