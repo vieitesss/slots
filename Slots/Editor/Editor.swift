@@ -1262,10 +1262,11 @@ final class Editor {
             // A mark being typed in is not on the stack until the typing ends, so the field keeps
             // `⌘Z` for the letters typed into it (spec 24, stories 53, 59).
             guard textEdit == nil else { return false }
-            // While the box is drawn, `⌘Z` belongs to nothing: the box is not on the stack until
-            // Apply, and undoing an earlier change under it would leave the two out of step.
-            // `Esc` is the way out (spec 24, stories 63, 68).
-            guard !isCropping else { return true }
+            // While the box is drawn, `⌘Z` belongs to nothing but the Comment's typing: the box is
+            // not on the stack until Apply, and undoing an earlier change under it would leave the
+            // two out of step. The Comment keeps `⌘Z` as it does outside Crop mode (spec 24,
+            // stories 63, 68, 76).
+            guard !isCropping || isCommentFocused else { return true }
             if flags == .command {
                 undo()
             } else {
