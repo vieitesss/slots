@@ -169,6 +169,7 @@ final class Preview {
     private func arrive() {
         let flight = beginFlight(.arriving)
         Task { @MainActor in
+            guard flight == self.flight else { return }
             withAnimation(.easeOut(duration: 0.12)) { self.glassOpacity = 1 }
             // The panes arrive with the card rather than ahead of it.
             withAnimation(.easeOut(duration: 0.2).delay(0.35)) { self.panesOpacity = 1 }
@@ -189,6 +190,7 @@ final class Preview {
         let flight = beginFlight(.filing)
         onFiling?()
         Task { @MainActor in
+            guard flight == self.flight else { return }
             withAnimation(.easeOut(duration: 0.1)) { self.panesOpacity = 0 }
             withAnimation(.easeOut(duration: 0.21).delay(0.21)) {
                 self.glassOpacity = 0
@@ -210,6 +212,7 @@ final class Preview {
     private func flyAway() {
         let flight = beginFlight(.discarding)
         Task { @MainActor in
+            guard flight == self.flight else { return }
             withAnimation(.easeIn(duration: 0.22)) {
                 self.glassOpacity = 0
                 self.shotOpacity = 0
