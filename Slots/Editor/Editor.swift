@@ -1071,7 +1071,10 @@ final class Editor {
                 try await store.copy(shotID)
             } catch {
                 report(error, doing: "copy Shot \(shotID.uuidString)")
+                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
         }
     }
 

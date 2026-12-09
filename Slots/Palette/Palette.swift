@@ -622,12 +622,16 @@ final class Palette {
     /// with it, as it does for every copy (spec 24, story 43).
     func copy(_ id: Shot.ID) {
         writeComment()
+        let screen = self.screen
         Task {
             do {
                 try await store.copy(id)
             } catch {
                 report(error, doing: "copy Shot \(id.uuidString)")
+                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
         }
         close()
     }
@@ -636,12 +640,16 @@ final class Palette {
     /// The panel closes with it.
     func copyImage(_ id: Shot.ID) {
         writeComment()
+        let screen = self.screen
         Task {
             do {
                 try await store.copyImage(id)
             } catch {
                 report(error, doing: "copy the image of Shot \(id.uuidString)")
+                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
         }
         close()
     }
@@ -651,12 +659,16 @@ final class Palette {
     func copyComment(_ id: Shot.ID) {
         guard canCopyComment(id) else { return }
         writeComment()
+        let screen = self.screen
         Task {
             do {
                 try await store.copyComment(id)
             } catch {
                 report(error, doing: "copy the Comment of Shot \(id.uuidString)")
+                stage.showCopyNotice(CopyTarget.comment.notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.comment.notice(didCopy: true), on: screen)
         }
         close()
     }
@@ -698,12 +710,17 @@ final class Palette {
     func copySlot(_ slot: Int) {
         guard hasShots(slot) else { return }
         writeComment()
+        let screen = self.screen
+        let images = shotCount(in: slot)
         Task {
             do {
                 try await store.copySlot(slot)
             } catch {
                 report(error, doing: "copy Slot \(slot)")
+                stage.showCopyNotice(CopyTarget.slot(images).notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.slot(images).notice(didCopy: true), on: screen)
         }
         close()
     }
@@ -712,12 +729,16 @@ final class Palette {
     func copySlotComments(_ slot: Int) {
         guard canCopySlotComments(slot) else { return }
         writeComment()
+        let screen = self.screen
         Task {
             do {
                 try await store.copySlotComments(slot)
             } catch {
                 report(error, doing: "copy the Comments of Slot \(slot)")
+                stage.showCopyNotice(CopyTarget.slotComments.notice(didCopy: false), on: screen)
+                return
             }
+            stage.showCopyNotice(CopyTarget.slotComments.notice(didCopy: true), on: screen)
         }
         close()
     }

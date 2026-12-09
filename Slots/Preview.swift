@@ -431,6 +431,9 @@ final class Preview {
     /// and filed so it is still kept.
     func copyAndFile() {
         guard let shot, !isCopying, !isLeaving else { return }
+        // The screen the card is on, which is where the pill says how the copy went: the card
+        // leaves as the copy lands.
+        let screen = origin?.screen
         // The countdown holds while the copy runs, so nothing files the Shot twice.
         isCopying = true
         pauseClock()
@@ -439,6 +442,7 @@ final class Preview {
                 try await store.copy(shot)
             } catch {
                 report(error, doing: "copy Shot \(shot.uuidString)")
+                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
                 isCopying = false
                 guard self.shot == shot, !self.isLeaving else { return }
                 // The copy failed, so the card stays the Shot's and its countdown runs on.
@@ -446,6 +450,7 @@ final class Preview {
                 startTimer()
                 return
             }
+            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
             isCopying = false
             guard self.shot == shot else { return }
             fileNow()
