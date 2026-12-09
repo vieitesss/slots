@@ -68,6 +68,10 @@ enum EditorLayout {
     /// The Shot's corners inside the sheet: the ones it already has in the Preview's card.
     static let shotCornerRadius: CGFloat = 10
 
+    /// The room a crop's box keeps around the image, so the brackets on its corners and the edges
+    /// between them sit on the image rather than against the sheet (spec 24, story 66).
+    static let cropHandleRoom: CGFloat = 22
+
     /// The control row's height.
     static let controlRowHeight: CGFloat = 28
 
@@ -103,17 +107,29 @@ enum EditorLayout {
     // MARK: - The sheet
 
     /// Where every part of the editor sits for a Shot of `shotPoints` with `comment` on
-    /// `screen`.
-    static func frames(shotPoints: CGSize, comment: String, on screen: EditorScreen) -> EditorFrames {
-        let shot = shotSize(for: shotPoints, on: screen)
+    /// `screen`, with the Shot shrunk to leave the crop's handles their room while `cropping`.
+    ///
+    /// The sheet sizes itself to the whole image while cropping, that room included, so the box's
+    /// brackets and edges are on the glass rather than off its edge (spec 24, story 66).
+    static func frames(
+        shotPoints: CGSize,
+        comment: String,
+        on screen: EditorScreen,
+        cropping: Bool = false
+    ) -> EditorFrames {
+        let image = shotSize(for: shotPoints, on: screen, cropping: cropping)
+        // The room the sheet keeps around the image, on every side.
+        let room = cropping ? cropHandleRoom : 0
+        // The space the image and its room take inside the sheet.
+        let drawn = CGSize(width: image.width + room * 2, height: image.height + room * 2)
         // The sheet is centred with the tool column beside it, so on a narrow screen it gives up
         // its minimum width rather than pushing the column off the edge.
         let width = min(
-            max(minimumWidth, shot.width + padding * 2),
+            max(minimumWidth, drawn.width + padding * 2),
             maximumSheetWidth(on: screen)
         )
         let commentHeight = self.commentHeight(text: comment, width: width - padding * 2)
-        let height = padding + shot.height + spacing + commentHeight + spacing + controlRowHeight + padding
+        let height = padding + drawn.height + spacing + commentHeight + spacing + controlRowHeight + padding
 
         let sheet = CGRect(
             x: visibleOrigin(on: screen).x + ((screen.visible.width - width) / 2).rounded(),
@@ -122,10 +138,10 @@ enum EditorLayout {
             height: height
         )
         let shotFrame = CGRect(
-            x: sheet.minX + ((width - shot.width) / 2).rounded(),
-            y: sheet.minY + padding,
-            width: shot.width,
-            height: shot.height
+            x: sheet.minX + ((width - image.width) / 2).rounded(),
+            y: sheet.minY + padding + room,
+            width: image.width,
+            height: image.height
         )
         let commentFrame = CGRect(
             x: sheet.minX + padding,
@@ -176,9 +192,22 @@ enum EditorLayout {
     /// The Shot's size in the editor, in points: large Shots shrink to fit the visible area
     /// minus 98 pt on each side and 202 pt below, and small ones grow up to 3× until they are
     /// 380 pt wide or 240 pt tall, whichever comes first, and never past that same room.
-    static func shotSize(for points: CGSize, on screen: EditorScreen) -> CGSize {
+    ///
+    /// While `cropping` the room loses `cropHandleRoom` on every side, which is what shrinks the
+    /// image to leave its handles somewhere to sit (spec 24, story 66).
+    static func shotSize(
+        for points: CGSize,
+        on screen: EditorScreen,
+        cropping: Bool = false
+    ) -> CGSize {
         guard points.width > 0, points.height > 0 else { return .zero }
-        let room = Self.room(on: screen)
+        var room = Self.room(on: screen)
+        if cropping {
+            room = CGSize(
+                width: max(1, room.width - cropHandleRoom * 2),
+                height: max(1, room.height - cropHandleRoom * 2)
+            )
+        }
         let isSmall = points.width <= growthLimit.width && points.height <= growthLimit.height
         let factor = isSmall
             ? min(

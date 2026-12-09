@@ -23,7 +23,7 @@ struct MarkupCanvas: View {
             image: editor.image,
             imagePoints: editor.imagePoints,
             shotPoints: editor.shotPoints,
-            crop: editor.shot?.crop,
+            crop: editor.canvasCrop,
             markup: editor.shownMarkup,
             draft: editor.draftMark,
             selected: editor.phase == .editing ? editor.shownSelectedMark : nil,

@@ -10,10 +10,10 @@ import SwiftUI
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
 /// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
-/// out of the Comment, `↩` the selected text mark to type in, `Esc` out of a typing or a
-/// selection, the arrows and `⌫` the mark the sheet has selected, and `V R E S A T D F Z C` the
-/// Markup tools while it is not typing. Every change goes through `EditSession`, and Done or
-/// Discard ends the session.
+/// out of the Comment, `↩` the selected text mark to type in or the crop box to apply, `Esc` out
+/// of a typing, a crop, or a selection, the arrows and `⌫` the mark the sheet has selected, and
+/// `V R E S A T D F Z C` the Markup tools while it is not typing. Every change goes through
+/// `EditSession`, and Done or Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -83,6 +83,21 @@ final class Editor {
         case resize(id: Mark.ID, from: Mark.Kind, grip: MarkupEditing.Grip, filled: Bool)
     }
     private var gesture: MarkGesture?
+    /// What a press in Crop mode changes: the box it is drawn from, and the grip, the point, or the
+    /// corner the press took hold of. A whole drag is one box, so the press's own box is kept until
+    /// the drag ends (spec 24, story 67).
+    private enum CropDrag {
+        /// A corner or an edge being dragged, and the box it took hold of.
+        case grip(CropBox.Grip, from: CGRect)
+        /// The box being moved, and the point it was taken hold of at.
+        case move(from: CGRect, grabbed: CGPoint)
+        /// A new box being drawn, from where the press landed.
+        case newBox(anchor: CGPoint)
+    }
+    /// The box while the Crop tool has the sheet, in image points: nil when the Shot is edited as
+    /// usual.
+    private(set) var cropBox: CGRect?
+    private var cropDrag: CropDrag?
     /// The mark the drag has, drawn where the pointer holds it in place of the Shot's own, so a
     /// mark looks the same before and after the drag lands (spec 24, story 57).
     private(set) var previewMark: Mark?
@@ -213,14 +228,41 @@ final class Editor {
     /// Where the sheet and its parts sit right now, in the stage's coordinates. The Comment's
     /// height is computed from its text and the width, so the sheet grows as it is typed.
     var frames: EditorFrames {
-        EditorLayout.frames(shotPoints: shotPoints, comment: comment, on: EditorScreen(screen))
+        EditorLayout.frames(
+            shotPoints: shotPoints,
+            comment: comment,
+            on: EditorScreen(screen),
+            cropping: isCropping
+        )
     }
 
+    /// Whether the box is being drawn: the Crop tool has the sheet, the row is Reset, Cancel,
+    /// Apply, and the canvas shows the whole image (spec 24, stories 64-68).
+    var isCropping: Bool { cropBox != nil }
+
     /// The Shot's size in image points, which is what the sheet sizes itself from: the cropped
-    /// part when it has a crop, and the whole capture before one.
+    /// part when it has a crop, and the whole capture before one. While cropping it is the whole
+    /// capture, whose marks outside the crop are on show (spec 24, stories 65-66).
     var shotPoints: CGSize {
         guard let shot, shot.scale > 0 else { return .zero }
+        if isCropping { return imagePoints }
         return shot.crop?.size ?? imagePoints
+    }
+
+    /// The crop the canvas draws with: none while the box is being drawn, so the image it is
+    /// drawn over is the whole capture.
+    var canvasCrop: CGRect? { isCropping ? nil : shot?.crop }
+
+    /// Where the crop box sits on the canvas, in its own points, which is where the overlay draws
+    /// it.
+    var cropBoxRect: CGRect? {
+        guard let cropBox else { return nil }
+        return MarkupDraft.viewRect(
+            cropBox,
+            viewSize: frames.shot.size,
+            crop: nil,
+            shotPoints: imagePoints
+        )
     }
 
     /// The whole capture's size in image points, which is what a mark, and a Loupe's
@@ -258,6 +300,8 @@ final class Editor {
 
     /// How much of the control row's labels fits the sheet (spec 24, three steps).
     var controlRowStyle: EditorLayout.ControlRowStyle {
+        // While cropping the row is Reset, Cancel, and Apply: three short buttons, always labelled.
+        guard !isCropping else { return .full }
         let items = EditorLayout.ControlRowItems(
             slotLabels: (1...Library.slotCount).map(slotLabel),
             currentSlot: currentSlot,
@@ -297,6 +341,111 @@ final class Editor {
         session.edit(change)
         // A change made after a Re-capture puts its Undo chip away.
         isRecaptured = session.isRecaptured
+    }
+
+    // MARK: - Cropping
+
+    /// The whole capture, in image points, which is the crop box's room.
+    private var cropImage: CGRect { CGRect(origin: .zero, size: imagePoints) }
+
+    /// Enters Crop mode: the box starts at the Shot's own crop, or around the whole image, and the
+    /// sheet grows to the whole image with room for the handles (spec 24, stories 64, 66-68).
+    private func startCrop() {
+        // The box is the only thing the sheet answers to while it is drawn: no selection, no
+        // handles, and nothing half drawn.
+        draft = nil
+        gesture = nil
+        previewMark = nil
+        selectedMark = nil
+        isToolLocked = false
+        tool = .crop
+        cropDrag = nil
+        cropBox = shot?.crop ?? cropImage
+    }
+
+    /// A drag in Crop mode, in the canvas's own coordinates: the press takes hold of a corner, an
+    /// edge, the box's inside, or the image outside it, and the box follows the pointer
+    /// (spec 24, story 67).
+    func dragCrop(to point: CGPoint) {
+        guard phase == .editing, let box = cropBox else { return }
+        let image = cropImage
+        let point = MarkupDraft.imagePoint(
+            point,
+            viewSize: frames.shot.size,
+            imagePoints: imagePoints
+        )
+        if cropDrag == nil {
+            // The grab areas are measured in the sheet's points, so a Shot drawn small is no harder
+            // to take hold of than one drawn large.
+            guard let target = CropBox.target(
+                at: point,
+                of: box,
+                in: image,
+                cornerGrab: CropBox.cornerGrab * sheetScale,
+                edgeGrab: CropBox.edgeGrab * sheetScale
+            ) else { return }
+            takeKeys()
+            cropDrag = switch target {
+            case .grip(let grip): .grip(grip, from: box)
+            case .move: .move(from: box, grabbed: point)
+            case .newBox: .newBox(anchor: point)
+            }
+        }
+        switch cropDrag {
+        case .grip(let grip, let from):
+            cropBox = CropBox.resized(from, grip: grip, to: point, in: image)
+        case .move(let from, let grabbed):
+            cropBox = CropBox.moved(
+                from,
+                by: CGVector(dx: point.x - grabbed.x, dy: point.y - grabbed.y),
+                in: image
+            )
+        case .newBox(let anchor):
+            // A press that has not travelled yet is a click, not a drag: the box it would draw is
+            // the rules' to refuse (spec 24, story 67).
+            if let drawn = CropBox.drawn(from: anchor, to: point, in: image) {
+                cropBox = drawn
+            }
+        case nil:
+            break
+        }
+    }
+
+    /// The drag's end: the box stays where the pointer left it, which is not a change to the Shot
+    /// until Apply (spec 24, story 68).
+    func endCropDrag() {
+        cropDrag = nil
+    }
+
+    /// Apply: the box becomes the Shot's crop as one undo step, and the sheet sizes itself to the
+    /// cropped part. A box around the whole image clears the crop (spec 24, stories 64, 68).
+    func applyCrop() {
+        guard phase == .editing, let box = cropBox else { return }
+        let crop = CropBox.crop(for: box, in: cropImage)
+        leaveCrop()
+        edit { $0.crop = crop }
+    }
+
+    /// Cancel: the box goes, and the Shot keeps the crop it had (spec 24, story 68).
+    func cancelCrop() {
+        guard isCropping else { return }
+        leaveCrop()
+    }
+
+    /// Reset: the box goes back around the whole image, and Crop mode stays on (spec 24, story 68).
+    func resetCrop() {
+        guard isCropping else { return }
+        cropDrag = nil
+        cropBox = cropImage
+    }
+
+    /// Out of Crop mode, without touching the Shot: the box goes and the column goes back to
+    /// Select, which is where `Esc` leaves a mode.
+    private func leaveCrop() {
+        cropBox = nil
+        cropDrag = nil
+        tool = .select
+        isToolLocked = false
     }
 
     // MARK: - Markup
@@ -440,6 +589,17 @@ final class Editor {
         guard phase == .editing else { return }
         // A mark being typed in is finished by whatever comes next, before the tool changes.
         finishText()
+        if tool == .crop {
+            // Crop is a mode of its own: pressing it again leaves the box where it is.
+            guard !isCropping else { return }
+            startCrop()
+            return
+        }
+        // Any other tool leaves Crop mode without applying the box, the way Cancel does: the crop
+        // is not a change to the Shot until Apply (spec 24, story 68).
+        if isCropping {
+            leaveCrop()
+        }
         if tool == self.tool, tool.isDrawing {
             isToolLocked.toggle()
             return
@@ -464,7 +624,8 @@ final class Editor {
     /// only Select picks one (spec 24, stories 46-51, 55, 57). The Text tool is click-to-type: its
     /// click edits the text mark under it or starts one there (spec 24, stories 53, 59).
     func dragMark(to point: CGPoint, shift: Bool) {
-        guard phase == .editing else { return }
+        // While the crop box is drawn the canvas takes no drag: the box does (spec 24, story 67).
+        guard phase == .editing, !isCropping else { return }
         let isFirst = !isDragging
         if isFirst {
             isDragging = true
@@ -746,7 +907,9 @@ final class Editor {
             viewSize: frames.shot.size,
             imagePoints: shotPoints
         )
-        guard let crop = shot?.crop else { return mapped }
+        // While cropping, the canvas draws the whole image and the crop is the box being drawn,
+        // not an offset to add to the point.
+        guard !isCropping, let crop = shot?.crop else { return mapped }
         return CGPoint(x: mapped.x + crop.minX, y: mapped.y + crop.minY)
     }
 
@@ -906,9 +1069,11 @@ final class Editor {
     // MARK: - Ending
 
     /// `⌘↩`, and the Done button: a new Shot is filed into the chosen Slot, a saved one keeps
-    /// its place, and the sheet flies into the Menu bar icon.
+    /// its place, and the sheet flies into the Menu bar icon. A crop box still being drawn is
+    /// applied first, so Done never loses it (spec 24, story 68).
     func done() {
         guard !isLeaving, !isEnded else { return }
+        applyCrop()
         finishText()
         file()
         endSession(.done(intoSlot: chosenSlot))
@@ -941,6 +1106,8 @@ final class Editor {
     func finishAtOnce() {
         guard !isEnded else { return }
         if phase == .opening || phase == .editing {
+            // The Hotkey acts as Done, which applies the crop box first (spec 24, story 68).
+            applyCrop()
             file()
             endSession(.done(intoSlot: chosenSlot))
         }
@@ -1095,6 +1262,10 @@ final class Editor {
             // A mark being typed in is not on the stack until the typing ends, so the field keeps
             // `⌘Z` for the letters typed into it (spec 24, stories 53, 59).
             guard textEdit == nil else { return false }
+            // While the box is drawn, `⌘Z` belongs to nothing: the box is not on the stack until
+            // Apply, and undoing an earlier change under it would leave the two out of step.
+            // `Esc` is the way out (spec 24, stories 63, 68).
+            guard !isCropping else { return true }
             if flags == .command {
                 undo()
             } else {
@@ -1116,11 +1287,15 @@ final class Editor {
                 break
             }
         }
-        // `↩` opens the selected text mark for typing, the way a double-click on it does
-        // (spec 24, story 59). In the Comment it adds a line, so the field keeps it.
+        // `↩` applies the crop, which is the box's key in the row (spec 24, story 68).
         if flags.isEmpty, event.keyCode == UInt16(kVK_Return)
             || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
-            guard !isCommentFocused, phase == .editing, let selected = selectedMarkValue,
+            guard !isCommentFocused else { return false }
+            if isCropping {
+                applyCrop()
+                return true
+            }
+            guard phase == .editing, let selected = selectedMarkValue,
                   case .text = selected.kind
             else { return false }
             editText(selected)
@@ -1130,14 +1305,18 @@ final class Editor {
             isCommentFocused.toggle()
             return true
         }
-        // `Esc` leaves the Comment, then deselects the mark, and otherwise puts a drawing tool
-        // back to Select (spec 24, story 63).
+        // `Esc` leaves the Comment, then cancels the crop, then deselects the mark, and otherwise
+        // puts a drawing tool back to Select (spec 24, story 63).
         if flags.isEmpty, event.keyCode == UInt16(kVK_Escape) {
             if isCommentFocused {
                 isCommentFocused = false
                 return true
             }
             guard phase == .editing else { return false }
+            if isCropping {
+                cancelCrop()
+                return true
+            }
             if selectedMark != nil {
                 selectedMark = nil
                 return true
@@ -1161,8 +1340,9 @@ final class Editor {
             }
         }
         // The tools are on the left hand, and they are letters: the Comment keeps its typing, and
-        // so does a mark being typed in (spec 24, story 47).
-        if flags.isEmpty, !isCommentFocused, textEdit == nil, phase == .editing,
+        // so does a mark being typed in, and the crop box takes no tool but its own
+        // (spec 24, stories 47, 67).
+        if flags.isEmpty, !isCropping, !isCommentFocused, textEdit == nil, phase == .editing,
            let character = event.charactersIgnoringModifiers?.first,
            let tool = MarkupTool.tool(for: character) {
             pick(tool)
@@ -1233,6 +1413,9 @@ final class Editor {
         gesture = nil
         previewMark = nil
         isDragging = false
+        // A crop drag's end is lost with the mouse too: the next press takes hold of the box
+        // afresh (spec 24, story 67).
+        cropDrag = nil
         guard takesMouse else { return }
         takesMouse = false
         stage.takeMouse(false, on: screen, owner: owner)
