@@ -9,9 +9,9 @@ import SwiftUI
 ///
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
-/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, and `Tab` into and
-/// out of the Comment. Every change goes through `EditSession`, and Done or Discard ends the
-/// session.
+/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
+/// out of the Comment, and `V R E S A T D F Z C` the Markup tools while it is not typing. Every
+/// change goes through `EditSession`, and Done or Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -27,8 +27,9 @@ final class Editor {
         case discarding
     }
 
-    /// The longest side of the image the sheet draws, in pixels, when the screen asks for less.
-    private static let thumbnailPixels = 2000
+    /// The longest side the sheet asks the Shot's original for, in pixels: twice the size it
+    /// draws it, so a Loupe has detail to magnify.
+    private static let minimumPixels = 2000
 
     let shotID: Shot.ID
     /// Where the card and its Shot were when the Shot was handed over: the flight starts there.
@@ -46,6 +47,9 @@ final class Editor {
     private(set) var glassOpacity: CGFloat = 1
     private(set) var shotOpacity: CGFloat = 1
     private(set) var panesOpacity: CGFloat = 0
+    /// The Shot's untouched capture at the size the sheet draws it, with no Markup drawn into it:
+    /// the sheet draws the Shot's Markup over it, by the same code Copy flattens it with
+    /// (ADR 0005), so a mark stays editable after it is saved (spec 24, story 62).
     private(set) var image: CGImage?
     /// The Slot Done files a new Shot into, picked by its chip or `⌘1`-`⌘5`.
     private(set) var chosenSlot: Int
@@ -58,6 +62,24 @@ final class Editor {
     /// Whether the last change was a Re-capture, which is what shows the row's Undo chip. The
     /// session's stack is not observable, so the editor keeps the answer here.
     private(set) var isRecaptured = false
+    /// The tool the column has active, and whether pressing it again locked it on so it draws
+    /// mark after mark (spec 24, stories 47-49).
+    private(set) var tool = MarkupTool.select
+    private(set) var isToolLocked = false
+    /// The mark drawn last, which the sheet outlines. Picking the marks already on the Shot is
+    /// still to come.
+    private(set) var selectedMark: Mark.ID?
+    /// The drag in progress over the Shot, in image points, and the mark it is drawing: drawn as
+    /// it goes, so a mark looks the same before and after it lands. `isDragging` is whether the
+    /// pointer is down at all, since a drag's first step is a click, and a click is what takes the
+    /// keys back (spec 24, story 42).
+    private(set) var draft: MarkupDraft?
+    private var isDragging = false
+    /// What each tool draws its next mark with: each tool's own, for the editor's lifetime, and
+    /// not a setting (spec 24, story 61).
+    private(set) var styles = MarkupTool.defaultStyles
+    /// The tool whose style the swatch shows while Select is active and no mark is selected.
+    private(set) var lastDrawingTool = MarkupTool.rectangle
 
     /// Runs a fresh capture and hands the image back instead of filing a Shot: the app's Capture
     /// session in Re-capture mode (spec 24, Re-capture).
@@ -87,6 +109,9 @@ final class Editor {
     private var isHidden = false
     /// Which image load is the newest: an older one that lands late is dropped.
     private var loadGeneration = 0
+    /// The `original` file the sheet's image was read from, so an undo that leaves the capture
+    /// alone never decodes it again.
+    private var loadedOriginal: String?
     /// Which flight is the newest: a flight only lands if none has replaced it.
     private var flight = 0
 
@@ -146,18 +171,20 @@ final class Editor {
         stage.makeKey(on: screen)
     }
 
-    /// The Shot's flattened image at the size the sheet shows it. A later load replaces an older
-    /// one still running, so a quick undo never brings back the image it just left.
+    /// The Shot's untouched capture at the size the sheet draws it, with its Markup drawn over it
+    /// rather than into it. A later load replaces an older one still running, so a quick Re-capture
+    /// never brings back the image it just replaced.
     private func load() {
         loadGeneration += 1
         let generation = loadGeneration
+        loadedOriginal = shot?.original
         Task {
             let pixels = max(
-                Self.thumbnailPixels / 2,
-                Int(frames.shot.width * screen.backingScaleFactor)
+                Self.minimumPixels,
+                Int(frames.shot.width * screen.backingScaleFactor) * 2
             )
             do {
-                let loaded = try await store.thumbnail(for: shotID, maxPixelSize: pixels)
+                let loaded = try await store.originalImage(for: shotID, maxPixelSize: pixels)
                 guard generation == loadGeneration else { return }
                 image = loaded
             } catch {
@@ -175,13 +202,20 @@ final class Editor {
     }
 
     /// The Shot's size in image points, which is what the sheet sizes itself from: the cropped
-    /// part when it has a crop, and the whole image before one.
+    /// part when it has a crop, and the whole capture before one.
     var shotPoints: CGSize {
         guard let shot, shot.scale > 0 else { return .zero }
-        if let crop = shot.crop {
-            return CGSize(width: crop.width, height: crop.height)
-        }
-        return CGSize(width: shot.pixelSize.width / shot.scale, height: shot.pixelSize.height / shot.scale)
+        return shot.crop?.size ?? imagePoints
+    }
+
+    /// The whole capture's size in image points, which is what a mark, and a Loupe's
+    /// magnification, are measured against.
+    var imagePoints: CGSize {
+        guard let shot, shot.scale > 0 else { return .zero }
+        return CGSize(
+            width: shot.pixelSize.width / shot.scale,
+            height: shot.pixelSize.height / shot.scale
+        )
     }
 
     /// A point in AppKit's screen space, in the stage's coordinates.
@@ -248,6 +282,131 @@ final class Editor {
         session.edit(change)
         // A change made after a Re-capture puts its Undo chip away.
         isRecaptured = session.isRecaptured
+    }
+
+    // MARK: - Markup
+
+    /// A tool's style for its next mark, which is what the swatch shows when nothing is selected.
+    func style(for tool: MarkupTool) -> Mark.Style {
+        styles[tool] ?? tool.defaultStyle
+    }
+
+    /// The tool the swatch's popover styles: the selected mark's, or the column's own tool.
+    var styleTool: MarkupTool {
+        selectedMarkValue.map { MarkupTool.tool(for: $0.kind) }
+            ?? (tool.isDrawing ? tool : lastDrawingTool)
+    }
+
+    /// The style the swatch shows and changes: the selected mark's, or the tool's next mark's.
+    var style: Mark.Style {
+        selectedMarkValue?.style ?? style(for: styleTool)
+    }
+
+    /// The selected mark, if the Markup still holds it: an undo may have taken it away.
+    var selectedMarkValue: Mark? {
+        guard let selectedMark else { return nil }
+        return shot?.markup.marks.first { $0.id == selectedMark }
+    }
+
+    /// The mark the drag in progress draws, with its tool's style, for the sheet to show.
+    var draftMark: Mark? {
+        guard let draft, let kind = draft.kind else { return nil }
+        return Mark(kind: kind, style: style(for: draft.tool))
+    }
+
+    /// Picks a tool, from its key or from a click on the column. Pressing the tool that is
+    /// already on locks it there, so it draws mark after mark, or unlocks it again
+    /// (spec 24, stories 48-49).
+    func pick(_ tool: MarkupTool) {
+        guard phase == .editing else { return }
+        if tool == self.tool, tool.isDrawing {
+            isToolLocked.toggle()
+            return
+        }
+        self.tool = tool
+        isToolLocked = false
+        if tool.isDrawing {
+            lastDrawingTool = tool
+            // A drawing tool draws over the marks already there; only Select picks one.
+            selectedMark = nil
+        }
+        // A mark being drawn belongs to the tool that was on; switching tools abandons it.
+        draft = nil
+    }
+
+    /// A drag over the Shot, in the canvas's own coordinates: it starts the mark, and draws it
+    /// as the pointer moves. `endMark` files it (spec 24, stories 46-51, 55).
+    func dragMark(to point: CGPoint, shift: Bool) {
+        guard phase == .editing else { return }
+        if !isDragging {
+            isDragging = true
+            takeKeys()
+        }
+        guard tool.isDrawing else {
+            // Select is the only tool that picks a mark, and picking one that is already there
+            // comes with moving it: a press on the image deselects.
+            if tool == .select { selectedMark = nil }
+            return
+        }
+        let point = imagePoint(point)
+        guard var draft else {
+            self.draft = MarkupDraft(tool: tool, path: [point], isConstrained: shift)
+            return
+        }
+        draft.isConstrained = shift
+        if draft.tool == .pen || draft.tool == .highlighter {
+            // A freehand stroke follows the pointer, keeping every step that moves at all.
+            if let last = draft.path.last,
+               hypot(point.x - last.x, point.y - last.y) >= MarkupDraft.strokeStep {
+                draft.path.append(point)
+            }
+        } else {
+            // A shape only needs where the drag started and where it is now.
+            draft.path = [draft.path[0], point]
+        }
+        self.draft = draft
+    }
+
+    /// The drag's end: what it drew becomes one undo step, the mark drawn becomes the selected
+    /// mark, and a tool that is not locked goes back to Select (spec 24, stories 48-49, 56).
+    ///
+    /// A drag that drew nothing changes nothing: no mark, and no undo step.
+    func endMark() {
+        isDragging = false
+        guard let draft else { return }
+        self.draft = nil
+        guard let kind = draft.kind else { return }
+        let mark = Mark(kind: kind, style: style(for: draft.tool))
+        edit { $0.markup.marks.append(mark) }
+        selectedMark = mark.id
+        if !isToolLocked {
+            tool = .select
+        }
+    }
+
+    /// A point in the canvas's coordinates in image points, which is the Shot's cropped part.
+    private func imagePoint(_ point: CGPoint) -> CGPoint {
+        let mapped = MarkupDraft.imagePoint(
+            point,
+            viewSize: frames.shot.size,
+            imagePoints: shotPoints
+        )
+        guard let crop = shot?.crop else { return mapped }
+        return CGPoint(x: mapped.x + crop.minX, y: mapped.y + crop.minY)
+    }
+
+    /// Changes the style the swatch shows: the selected mark's, and its tool's next mark's
+    /// (spec 24, stories 60-61).
+    func restyle(_ change: (inout Mark.Style) -> Void) {
+        var style = self.style
+        change(&style)
+        guard style != self.style else { return }
+        // The tool remembers how it drew, so the next mark of its kind looks like this one.
+        styles[styleTool] = style
+        guard let selectedMark,
+              let index = shot?.markup.marks.firstIndex(where: { $0.id == selectedMark })
+        else { return }
+        edit { $0.markup.marks[index].style = style }
     }
 
     /// Picks the Slot Done files into: a chip, or `⌘1`-`⌘5`.
@@ -322,7 +481,16 @@ final class Editor {
     private func refresh() {
         comment = shot?.comment ?? ""
         isRecaptured = session.isRecaptured
-        load()
+        // A drag must not outlive the Markup it was drawn on, and an undo can take the selected
+        // mark away.
+        draft = nil
+        if let selectedMark, shot?.markup.marks.contains(where: { $0.id == selectedMark }) != true {
+            self.selectedMark = nil
+        }
+        // Only a Re-capture swaps the capture: a mark's undo is drawn from the Markup itself.
+        if shot?.original != loadedOriginal {
+            load()
+        }
     }
 
     /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
@@ -538,8 +706,30 @@ final class Editor {
             isCommentFocused.toggle()
             return true
         }
-        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape), isCommentFocused {
-            isCommentFocused = false
+        // `Esc` leaves the Comment, then deselects the mark, and otherwise puts a drawing tool
+        // back to Select (spec 24, story 63).
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape) {
+            if isCommentFocused {
+                isCommentFocused = false
+                return true
+            }
+            guard phase == .editing else { return false }
+            if selectedMark != nil {
+                selectedMark = nil
+                return true
+            }
+            if tool != .select {
+                pick(.select)
+                return true
+            }
+            return false
+        }
+        // The tools are on the left hand, and they are letters: the Comment keeps its typing
+        // (spec 24, story 47).
+        if flags.isEmpty, !isCommentFocused, phase == .editing,
+           let character = event.charactersIgnoringModifiers?.first,
+           let tool = MarkupTool.tool(for: character) {
+            pick(tool)
             return true
         }
         return false
@@ -581,12 +771,19 @@ final class Editor {
         }
         let isInside = frames.takes(stagePoint(NSEvent.mouseLocation))
         guard isInside != takesMouse else { return }
-        takesMouse = isInside
-        stage.takeMouse(isInside, on: screen)
+        guard isInside else {
+            releaseMouse()
+            return
+        }
+        takesMouse = true
+        stage.takeMouse(true, on: screen)
     }
 
-    /// Gives the mouse back to the app underneath.
+    /// Gives the mouse back to the app underneath, and drops the drag the pointer took with it: a
+    /// drag that leaves the sheet never sees its own end.
     private func releaseMouse() {
+        draft = nil
+        isDragging = false
         guard takesMouse else { return }
         takesMouse = false
         stage.takeMouse(false, on: screen)

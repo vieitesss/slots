@@ -28,7 +28,7 @@ extension Markup {
 }
 
 /// Draws a capture upright in a context whose points run from the top left.
-func drawUpright(_ image: CGImage, in context: CGContext, size: CGSize) {
+public func drawUpright(_ image: CGImage, in context: CGContext, size: CGSize) {
     context.saveGState()
     context.translateBy(x: 0, y: size.height)
     context.scaleBy(x: 1, y: -1)
