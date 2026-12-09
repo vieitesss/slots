@@ -4,14 +4,19 @@ import AppKit
 /// the overlay's own `+` is the only pointer.
 ///
 /// `NSCursor.hide()` counts per application, and a capture never activates Slots,
-/// so this asks the display server instead.
+/// so this asks the display server instead. The display server ignores a hide from
+/// an app that is not frontmost unless its connection sets `SetsCursorInBackground`,
+/// a private property with no public equivalent; without it the arrow stays on
+/// screen beside the overlay's `+`.
 @MainActor
 enum Cursor {
     private static var isHidden = false
+    private static var setsCursorInBackground = false
 
     static func hide() {
         guard !isHidden else { return }
         isHidden = true
+        allowCursorInBackground()
         for display in displays() {
             CGDisplayHideCursor(display)
         }
@@ -23,6 +28,15 @@ enum Cursor {
         for display in displays() {
             CGDisplayShowCursor(display)
         }
+    }
+
+    private static func allowCursorInBackground() {
+        guard !setsCursorInBackground else { return }
+        let connection = _CGSDefaultConnection()
+        let status = CGSSetConnectionProperty(
+            connection, connection, "SetsCursorInBackground" as CFString, kCFBooleanTrue
+        )
+        setsCursorInBackground = status == CGError.success.rawValue
     }
 
     private static func displays() -> [CGDirectDisplayID] {
@@ -37,3 +51,11 @@ enum Cursor {
         return displays
     }
 }
+
+@_silgen_name("_CGSDefaultConnection")
+private func _CGSDefaultConnection() -> Int32
+
+@_silgen_name("CGSSetConnectionProperty")
+private func CGSSetConnectionProperty(
+    _ connection: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef
+) -> Int32
