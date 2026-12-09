@@ -398,10 +398,12 @@ final class Palette {
     func viewSlot(_ slotNumber: Int) {
         guard (1...Library.slotCount).contains(slotNumber), slotNumber != currentSlot else { return }
         leaveComment()
-        selected = nil
         hovered = nil
         scrolling = PaletteScrolling()
         Task {
+            // The Slot is the one it was until the other one is there: the Shots and the
+            // selection land together, so the stack swaps its cards instead of drawing the old
+            // Slot's around a selection that has already left it.
             await store.viewSlot(slotNumber)
             selected = nil
             loadComment()

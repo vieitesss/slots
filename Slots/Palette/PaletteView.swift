@@ -233,9 +233,10 @@ struct PaletteView: View {
             }
         }
         // A selection move is the only thing that slides the cards: the pointer brings one
-        // forward in place, and viewing another Slot swaps the whole set at once, because the
-        // selection it leaves is not a Shot of the one it arrives at.
+        // forward in place, and the stack is keyed by the Slot it draws, so viewing another Slot
+        // swaps the whole set at once instead of sliding this one's cards about on the way out.
         .animation(reduceMotion ? nil : Self.selectionAnimation, value: palette.selected)
+        .id(palette.currentSlot)
     }
 
     /// A card the stack draws: the Shot it is, how far it sits from the selection, and where it
