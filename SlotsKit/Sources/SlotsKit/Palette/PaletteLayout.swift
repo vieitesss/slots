@@ -339,9 +339,11 @@ public struct PaletteStack: Equatable, Sendable {
     ///
     /// `hovered` is the card the pointer brings forward: it is drawn last, at full size, and the
     /// rest are layered by their distance from it rather than from the selection, so the cards
-    /// between it and the selection fall behind it (spec 24, Palette, pointer).
+    /// between it and the selection fall behind it (spec 24, Palette, pointer). A distance the
+    /// stack has no card at is no hover: the pointer can outlive the Shot it was over, and one
+    /// Shot is one card, so only the distances the Shots on each side fill are drawn.
     public func drawOrder(above: Int, below: Int, hovered: Int? = nil) -> [Int] {
-        let front = hovered ?? 0
+        let front = hovered.flatMap { $0 >= -above && $0 <= below ? $0 : nil } ?? 0
         let reach = min(Self.reach, max(above, below))
         var order: [Int] = []
         // Every card on the same ring around the front one is drawn in the same pass, from the
@@ -354,6 +356,30 @@ public struct PaletteStack: Equatable, Sendable {
         }
         order.append(front)
         return order
+    }
+
+    /// One card the stack draws: the Shot's place in the Slot, and how far it sits from the
+    /// selection, negative above and positive below.
+    public struct Card: Equatable, Sendable {
+        public var index: Int
+        public var distance: Int
+
+        public init(index: Int, distance: Int) {
+            self.index = index
+            self.distance = distance
+        }
+    }
+
+    /// The cards the stack draws at a selection, farthest first, as the Shot each one is and how
+    /// far it sits from the selection: `count` Shots with `selected` chosen.
+    ///
+    /// Each Shot is a card once, and a card is its Shot rather than a place in the stack, so a
+    /// card keeps its identity while the selection moves and can be animated to its new place
+    /// (spec 24, Palette, the stack). Every card's `index` is a Shot of the Slot: `0..<count`.
+    public func cards(selected: Int, count: Int, hovered: Int? = nil) -> [Card] {
+        guard count > 0 else { return [] }
+        return drawOrder(above: selected, below: count - selected - 1, hovered: hovered)
+            .map { Card(index: selected + $0, distance: $0) }
     }
 
     /// The card a point in the panel's coordinates is over, as a distance from the selection,

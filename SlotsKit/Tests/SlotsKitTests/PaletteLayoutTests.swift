@@ -128,6 +128,45 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(stack.drawOrder(above: 1, below: 3, hovered: 3), [-1, 0, 1, 2, 3])
     }
 
+    // MARK: - The cards the stack draws
+
+    /// The Shots a draw order is made of: every visible Shot once, with how far it sits from the
+    /// selection, so a card can be keyed by its Shot and animate to its new place instead of a
+    /// slot swapping its image (spec 24, Palette, the stack).
+    func testTheStackDrawsEachVisibleShotOnceByItsDistance() {
+        // Nine Shots with the fifth selected: 1–7 are the three each side, farthest first.
+        let cards = stack.cards(selected: 4, count: 9)
+        XCTAssertEqual(cards.map(\.index), [1, 7, 2, 6, 3, 5, 4])
+        XCTAssertEqual(cards.map(\.distance), [-3, 3, -2, 2, -1, 1, 0])
+        // Each Shot is a card once, which is what lets a card be keyed by its Shot.
+        XCTAssertEqual(Set(cards.map(\.index)).count, cards.count)
+    }
+
+    func testTheCardsStopAtTheEndsOfTheSlot() {
+        // Two Shots with the first selected: the next one is the only card behind it.
+        XCTAssertEqual(stack.cards(selected: 0, count: 2).map(\.index), [1, 0])
+        XCTAssertEqual(stack.cards(selected: 0, count: 1).map(\.index), [0])
+        XCTAssertTrue(stack.cards(selected: 0, count: 0).isEmpty)
+    }
+
+    func testABroughtForwardCardIsStillOneCardAndComesLast() {
+        let cards = stack.cards(selected: 5, count: 9, hovered: 2)
+        XCTAssertEqual(cards.map(\.index), [2, 3, 4, 5, 6, 8, 7])
+        XCTAssertEqual(cards.last?.distance, 2)
+    }
+
+    /// The pointer's card can go between two frames: a Shot deleted, moved to another Slot, or
+    /// reordered leaves its distance behind. A distance the stack no longer draws is no hover, so
+    /// every card is still a Shot of the Slot and each Shot is one card (spec 24, the stack).
+    func testAHoverTheStackNoLongerDrawsIsNoHover() {
+        // Two Shots with the first selected, hovering the third that a delete has just removed.
+        XCTAssertEqual(stack.cards(selected: 0, count: 2, hovered: 2).map(\.index), [1, 0])
+        // Three Shots with the second selected, hovering two above where the Slot now starts.
+        XCTAssertEqual(stack.cards(selected: 1, count: 3, hovered: -2).map(\.index), [0, 2, 1])
+        // An empty Slot draws no card, so a hover left over from the last Shot is no card either.
+        XCTAssertTrue(stack.cards(selected: 0, count: 0, hovered: 2).isEmpty)
+    }
+
     // MARK: - What a click closes
 
     /// A click on the Menu bar icon is Slots' own: it reaches the palette on its way down, before
