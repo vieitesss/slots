@@ -26,6 +26,7 @@ struct EditorSheet: View {
             Color.clear
             glass
             shot
+            cropOverlay
             panes
         }
         .frame(width: screen.frame.width, height: screen.frame.height)
@@ -61,16 +62,24 @@ struct EditorSheet: View {
             }
             // The Shot and its Markup, drawn the way Copy draws them.
             MarkupCanvas(editor: editor)
-            // The crop box over the whole image while the Crop tool has the sheet: it takes the
-            // drag, and the canvas under it keeps the marks on show (spec 24, stories 65-67).
-            if editor.isCropping {
-                CropOverlay(editor: editor)
-            }
             // The mark being typed in place: the canvas leaves it to this field, which draws the
             // letters and the caret where the mark's box is (spec 24, story 53).
             if let mark = editor.editingText {
                 MarkupTextView(editor: editor, mark: mark)
             }
+        }
+    }
+
+    /// The crop box over the whole image while the Crop tool has the sheet: it takes the drag, so
+    /// the canvas under it keeps the marks on show, and it is out here rather than inside the Shot
+    /// so that it takes the drag in the room around the image too, where the handles at the
+    /// image's edge are grabbed (spec 24, stories 65-67).
+    @ViewBuilder private var cropOverlay: some View {
+        if editor.isCropping {
+            CropOverlay(editor: editor)
+                .frame(width: frames.cropOverlay.width, height: frames.cropOverlay.height)
+                .position(x: frames.cropOverlay.midX, y: frames.cropOverlay.midY)
+                .opacity(editor.shotOpacity)
         }
     }
 

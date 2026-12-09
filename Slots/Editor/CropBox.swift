@@ -50,7 +50,12 @@ enum CropBox {
     // MARK: - A press
 
     /// What a press at `point` takes hold of, with the two grab areas already measured in image
-    /// points. A press off the image takes hold of nothing: the box never leaves the capture.
+    /// points.
+    ///
+    /// The grips come first, and the image's edge is not the end of them: the sheet keeps its room
+    /// around the image so that a corner or an edge on the boundary is still caught there
+    /// (spec 24, story 66). A press in the rest of the room takes hold of nothing, and only the
+    /// grips reach past the image's edge.
     ///
     /// The corners come first, then the whole of each edge, then the box's inside, and a press on
     /// the rest of the image starts a new box (spec 24, story 67).
@@ -61,18 +66,20 @@ enum CropBox {
         cornerGrab: CGFloat = CropBox.cornerGrab,
         edgeGrab: CGFloat = CropBox.edgeGrab
     ) -> Target? {
-        guard image.contains(point) else { return nil }
         if let grip = corner(at: point, of: box, grab: cornerGrab) {
             return .grip(grip)
         }
         if let grip = edge(at: point, of: box, grab: edgeGrab) {
             return .grip(grip)
         }
+        guard image.contains(point) else { return nil }
         return box.contains(point) ? .move : .newBox
     }
 
     /// The corner `point` is within `grab` of, in both directions: a square around each corner,
-    /// which is what makes the corners the easiest parts of the box to catch.
+    /// which is what makes the corners the easiest parts of the box to catch. The nearest of them
+    /// takes the press, so a box smaller than its grab squares answers with the corner under the
+    /// pointer rather than with whichever corner comes first.
     private static func corner(at point: CGPoint, of box: CGRect, grab: CGFloat) -> Grip? {
         let corners: [(Grip, CGPoint)] = [
             (.topLeft, CGPoint(x: box.minX, y: box.minY)),
@@ -80,21 +87,28 @@ enum CropBox {
             (.bottomRight, CGPoint(x: box.maxX, y: box.maxY)),
             (.bottomLeft, CGPoint(x: box.minX, y: box.maxY)),
         ]
-        return corners.first { corner, at in
-            abs(point.x - at.x) <= grab && abs(point.y - at.y) <= grab
-        }?.0
+        return corners
+            .filter { abs(point.x - $0.1.x) <= grab && abs(point.y - $0.1.y) <= grab }
+            .map { ($0.0, hypot(point.x - $0.1.x, point.y - $0.1.y)) }
+            .min { $0.1 < $1.1 }?
+            .0
     }
 
     /// The edge `point` is within `grab` of, along the side's whole length: each edge resizes its
-    /// own side (spec 24, story 67).
+    /// own side (spec 24, story 67). As with the corners, the nearest edge takes the press.
     private static func edge(at point: CGPoint, of box: CGRect, grab: CGFloat) -> Grip? {
         let spansX = (box.minX - grab)...(box.maxX + grab)
         let spansY = (box.minY - grab)...(box.maxY + grab)
-        if abs(point.y - box.minY) <= grab, spansX.contains(point.x) { return .top }
-        if abs(point.y - box.maxY) <= grab, spansX.contains(point.x) { return .bottom }
-        if abs(point.x - box.minX) <= grab, spansY.contains(point.y) { return .left }
-        if abs(point.x - box.maxX) <= grab, spansY.contains(point.y) { return .right }
-        return nil
+        let edges: [(Grip, CGFloat, Bool)] = [
+            (.top, abs(point.y - box.minY), spansX.contains(point.x)),
+            (.bottom, abs(point.y - box.maxY), spansX.contains(point.x)),
+            (.left, abs(point.x - box.minX), spansY.contains(point.y)),
+            (.right, abs(point.x - box.maxX), spansY.contains(point.y)),
+        ]
+        return edges
+            .filter { $0.2 && $0.1 <= grab }
+            .min { $0.1 < $1.1 }?
+            .0
     }
 
     // MARK: - A drag

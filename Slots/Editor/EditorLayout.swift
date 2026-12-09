@@ -34,6 +34,12 @@ struct EditorFrames: Equatable {
     /// (spec 24, story 42).
     var hitRegions: [CGRect] { [sheet, tools] }
 
+    /// Where the crop box draws and takes its drags while cropping: the image and the room the
+    /// sheet keeps around it for the handles at its edge (spec 24, story 66).
+    var cropOverlay: CGRect {
+        shot.insetBy(dx: -EditorLayout.cropHandleRoom, dy: -EditorLayout.cropHandleRoom)
+    }
+
     /// Whether a point in the stage's coordinates is over the editor.
     func takes(_ point: CGPoint) -> Bool {
         hitRegions.contains { $0.contains(point) }

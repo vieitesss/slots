@@ -19,6 +19,9 @@ struct CropOverlay: View {
     private static let outsideOpacity: CGFloat = 0.4
     /// The halo a line keeps, which is what shows it over a light image as well as a dark one.
     private static let haloWidth: CGFloat = 2
+    /// The room the sheet keeps around the image, which the overlay takes the drag in as well as
+    /// drawing in: the handles at the image's edge are grabbed out here (spec 24, story 66).
+    private static let room: CGFloat = EditorLayout.cropHandleRoom
 
     var body: some View {
         // Read here, where the sheet follows the box: a drag redraws the Canvas with the new rect.
@@ -28,10 +31,18 @@ struct CropOverlay: View {
                 Canvas { context, size in
                     draw(box, in: context, size: size)
                 }
-                .contentShape(Rectangle())
-                .gesture(drag)
+                // The Shot's own corners, so the part outside the box does not square them off.
+                .clipShape(
+                    RoundedRectangle(
+                        cornerRadius: EditorLayout.shotCornerRadius,
+                        style: .continuous
+                    )
+                )
             }
         }
+        .padding(Self.room)
+        .contentShape(Rectangle())
+        .gesture(drag)
     }
 
     // MARK: - Drawing
@@ -83,15 +94,21 @@ struct CropOverlay: View {
 
     // MARK: - The drag
 
-    /// The drag over the image, which is the box's: a corner or an edge resizes it, its inside
-    /// moves it, and the rest of the image draws a new one (spec 24, story 67).
+    /// The drag over the image and the room around it: a corner or an edge resizes the box, its
+    /// inside moves it, and the rest of the image draws a new one (spec 24, story 67).
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                editor.dragCrop(to: value.location)
+                editor.dragCrop(to: imagePoint(value.location))
             }
             .onEnded { _ in
                 editor.endCropDrag()
             }
+    }
+
+    /// A press in the overlay's points in the canvas's own: the room is on every side of the
+    /// image, so the press moves up and left by it.
+    private func imagePoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x - Self.room, y: point.y - Self.room)
     }
 }
