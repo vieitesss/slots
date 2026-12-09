@@ -209,6 +209,13 @@ public final class Store {
         reflatten(shot.id)
     }
 
+    /// Deletes every image in the Shot's folder its `shot.json` no longer references: the end of an
+    /// editor session, which is where a Re-capture's old image finally goes.
+    func cleanUnreferencedImages(_ id: Shot.ID) throws {
+        guard let shot = shots[id] else { return }
+        try storage.cleanImages(in: storage.shotDirectory(id), keeping: shot.original)
+    }
+
     private func scheduleShotWrite(_ shot: Shot) async {
         let storage = storage
         await writer.schedule(storage.shotURL(shot.id), data: { try? storage.shotJSON(shot) })

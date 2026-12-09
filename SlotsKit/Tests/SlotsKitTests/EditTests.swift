@@ -209,4 +209,100 @@ struct EditTests {
         #expect(session.isRecaptured == false)
         #expect(store.shots[id]?.original == "original.png")
     }
+
+    // MARK: - The session's end
+
+    /// The names of the image files in the Shot's folder, `flattened.png` aside.
+    private func originals(in root: URL, _ id: Shot.ID) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: shotFolder(root, id).path)
+            .filter { $0 != "shot.json" && $0 != "flattened.png" }
+            .sorted()
+    }
+
+    @Test func theEndKeepsTheReferencedImageAndDeletesTheOther() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try editedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+        try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+
+        // During the session the old image is still there, so undo can bring it back.
+        #expect(try originals(in: root, id).count == 2)
+
+        try await session.end(.done(intoSlot: 1))
+
+        let shot = try #require(store.shots[id])
+        #expect(try originals(in: root, id) == [shot.original])
+        #expect(try shotOnDisk(root, id)["original"] as? String == shot.original)
+        // The stack is gone: Done is not undoable.
+        #expect(session.undoManager.canUndo == false)
+    }
+
+    @Test func anUndoneRecaptureLeavesTheOldImageAtTheEnd() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try editedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+        let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
+        try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
+        session.undoManager.undo()
+
+        try await session.end(.done(intoSlot: 1))
+
+        #expect(try originals(in: root, id) == ["original.png"])
+        #expect(try shotOnDisk(root, id)["original"] as? String == "original.png")
+        #expect(store.shots[id]?.original == "original.png")
+    }
+
+    @Test func doneFilesANewShotIntoThePickedSlot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let id = try store.addCapturedShot(
+            png: try whitePNG(CGSize(width: 40, height: 30)),
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1
+        )
+        let session = EditSession(shot: id, store: store)
+        session.edit { $0.comment = "Filed" }
+
+        try await session.end(.done(intoSlot: 3))
+
+        #expect(store.library.pendingShot == nil)
+        #expect(store.library.currentSlot == 3)
+        #expect(store.library.slots[2].shots == [id])
+        // The Comment was written by the session's flush, before the Shot was filed.
+        #expect(try shotOnDisk(root, id)["comment"] as? String == "Filed")
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).path))
+    }
+
+    @Test func discardLosesANewShotWholeFolderAndKeepsASavedShot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let pending = try store.addCapturedShot(
+            png: try whitePNG(CGSize(width: 40, height: 30)),
+            pixelSize: CGSize(width: 40, height: 30),
+            scale: 1
+        )
+        try await EditSession(shot: pending, store: store).end(.discard)
+
+        #expect(store.shots[pending] == nil)
+        #expect(store.library.pendingShot == nil)
+        #expect(FileManager.default.fileExists(atPath: shotFolder(root, pending).path) == false)
+
+        // A saved Shot is not a pending one: Discard leaves it and its image alone.
+        let id = try editedShot(in: root)
+        let session = EditSession(shot: id, store: try Store(root: root))
+        try await session.end(.discard)
+
+        #expect(try originals(in: root, id) == ["original.png"])
+    }
 }

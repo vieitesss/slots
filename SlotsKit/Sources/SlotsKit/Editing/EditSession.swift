@@ -53,6 +53,33 @@ public final class EditSession {
         undoManager.canUndo && undoManager.undoActionName == Self.recaptureActionName
     }
 
+    /// How an editor session ends.
+    public enum End: Sendable, Equatable {
+        /// Done. A new Shot is filed into `slot`; a saved Shot keeps its place.
+        case done(intoSlot: Int)
+        /// Discard: a new Shot's folder goes. A saved Shot keeps the edits it already has.
+        case discard
+        /// Quit: the folder waits for the next launch's cleanup, and a pending Shot is filed then.
+        case quit
+    }
+
+    /// Ends the session: the stack goes, the Shot's write lands, and every image its `shot.json` no
+    /// longer references goes with them. Until here the old image of a Re-capture is still needed.
+    public func end(_ end: End) async throws {
+        undoManager.removeAllActions()
+        try await store.flush()
+        // Only the session's own Shot is filed or discarded: another Shot's Preview is not this one.
+        switch end {
+        case .done(let slot) where store.library.pendingShot == shotID:
+            try store.filePendingShot(into: slot)
+        case .discard where store.library.pendingShot == shotID:
+            try store.discardPendingShot()
+        case .done, .discard, .quit:
+            break
+        }
+        try store.cleanUnreferencedImages(shotID)
+    }
+
     /// Puts `next` in the store and registers one undo step that goes back to `other`.
     private func transition(to next: Shot, undoingTo other: Shot, actionName: String) {
         store.updateShot(next)

@@ -99,7 +99,9 @@ struct Storage: Sendable {
     }
 
     /// The `flattened.png` cache stays: it is not an abandoned image, and a missing one is regenerated anyway.
-    private func cleanImages(in folder: URL, keeping original: String) throws {
+    ///
+    /// A launch cleans a whole folder; the end of an editor session cleans one Shot's.
+    func cleanImages(in folder: URL, keeping original: String) throws {
         let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
         let kept: Set<String> = [original, Self.flattenedName]
         for name in names ?? [] {
