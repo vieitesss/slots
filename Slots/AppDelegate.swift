@@ -174,34 +174,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
-        let isSecondaryClick = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
-        // One click is pending at a time: a second one while the read is in flight is
+        // The button that was clicked decides, and `⌃` only adds to it: AppKit rewrites a
+        // `⌃`-click as a right-mouse click whose flags arrive with no `⌃` left in them, so
+        // reading the modifiers alone sends that click to the palette (spec 24, Menu bar icon).
+        let button: MenuBarClick.Button
+        switch event.type {
+        case .rightMouseDown, .rightMouseUp, .rightMouseDragged: button = .right
+        default: button = .left
+        }
+        let click = MenuBarClick(
+            button: button,
+            controlHeld: event.modifierFlags.contains(.control)
+        )
+        // One click is pending at a time: a second one while the menu's read is in flight is
         // dropped, so two menus can never queue one behind the other.
         guard clickTask == nil else { return }
-        // A click is one of the moments Slots reads the permissions again, so the dot and
-        // the Allow… item follow a grant the user just made. The menu is built after the
-        // read, so it never offers to allow a permission that is already on.
+        // A click is one of the moments Slots reads the permissions again, so the dot follows a
+        // grant the user just made. The menu waits for that read, so it never offers to allow a
+        // permission that is already on; the palette does not depend on it, so its click acts
+        // now and the dot follows in its own time.
+        guard click == .menu else {
+            Task { await Permissions.shared.refresh() }
+            // The palette opens on the screen whose menu bar was clicked: the pointer is on it.
+            palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
+            return
+        }
         clickTask = Task {
             await Permissions.shared.refresh()
             // The menu tracks the mouse in a run loop of its own until it closes, so it is
-            // popped up from the run loop rather than from the Task: a job parked inside
-            // `popUp` holds the main actor, and the quit that answers from a job of its own
+            // shown from the run loop rather than from the Task: a job parked inside the
+            // tracking holds the main actor, and the quit that answers from a job of its own
             // (spec 24, story 150) would wait for it forever.
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     defer { self.clickTask = nil }
-                    // A left click opens the palette, on the screen whose menu bar was clicked:
-                    // the pointer is on it.
-                    guard isSecondaryClick else {
-                        self.palette?.toggle(on: self.screen(containing: NSEvent.mouseLocation))
-                        return
-                    }
                     let menu = self.makeMenu()
-                    menu.popUp(
-                        positioning: nil,
-                        at: NSPoint(x: 0, y: sender.bounds.height + 4),
-                        in: sender
-                    )
+                    // The Hotkeys stand down while the menu tracks: Carbon queues a press of one
+                    // until the app's own event loop runs again, so a registered Capture would
+                    // wait for the menu to close. Standing down lets the press reach the menu,
+                    // whose Capture and Open Slots items carry it as their key equivalent.
+                    self.hotkeys?.suspend()
+                    defer { self.hotkeys?.resume() }
+                    // Handing the menu to the status item is how AppKit drops a status menu: it
+                    // hangs under the icon with every item shown, where `popUp` at a point above
+                    // the icon was scrolled to hide the first items behind an arrow.
+                    self.statusItem?.menu = menu
+                    self.statusItem?.button?.performClick(nil)
+                    self.statusItem?.menu = nil
                 }
             }
         }
@@ -225,14 +244,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // The right-click Capture item is the fallback while the Capture Hotkey is
-        // in use by another app. Its title carries the Capture binding.
-        let binding = hotkeys.map { " \($0.settings.capture.display)" } ?? ""
+        // in use by another app, and the open menu's way back to the Hotkey's own action: the
+        // Hotkeys stand down while the menu tracks, so each item carries its binding as the key
+        // equivalent the menu answers to.
         let capture = NSMenuItem(
-            title: "Capture\(binding)",
+            title: "Capture",
             action: #selector(startCapture(_:)),
             keyEquivalent: ""
         )
         capture.target = self
+        if let hotkey = hotkeys?.settings.capture { capture.carry(hotkey) }
         menu.addItem(capture)
         let openSlots = NSMenuItem(
             title: "Open Slots",
@@ -240,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         )
         openSlots.target = self
+        if let hotkey = hotkeys?.settings.openPalette { openSlots.carry(hotkey) }
         menu.addItem(openSlots)
 
         menu.addItem(.separator())
@@ -369,5 +391,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Activation.activate()
         alert.runModal()
         NSApp.terminate(nil)
+    }
+}
+
+private extension NSMenuItem {
+    /// Carries a Hotkey as this item's key equivalent, so an open menu answers to the same press
+    /// the Hotkey does: AppKit matches a character with a modifier mask, where a Hotkey holds
+    /// Carbon's virtual key code and Carbon's masks.
+    func carry(_ hotkey: Hotkey) {
+        switch hotkey.key {
+        case .character(let character):
+            keyEquivalent = character
+        case .function(let number):
+            // AppKit names F1 through F20 by the unichar of F1 and the key's distance from it.
+            let scalar = UnicodeScalar(UInt16(NSF1FunctionKey) + UInt16(clamping: number - 1))
+            keyEquivalent = scalar.map(String.init) ?? ""
+        }
+        var modifiers: NSEvent.ModifierFlags = []
+        if hotkey.modifiers.contains(.command) { modifiers.insert(.command) }
+        if hotkey.modifiers.contains(.shift) { modifiers.insert(.shift) }
+        if hotkey.modifiers.contains(.option) { modifiers.insert(.option) }
+        if hotkey.modifiers.contains(.control) { modifiers.insert(.control) }
+        keyEquivalentModifierMask = modifiers
     }
 }

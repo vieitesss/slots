@@ -31,8 +31,9 @@ final class Hotkeys {
 
     @ObservationIgnored private var registrations: [HotkeyAction: EventHotKeyRef] = [:]
     @ObservationIgnored private var handler: EventHandlerRef?
-    /// Whether the recorder has the Hotkeys standing down.
-    @ObservationIgnored private var isSuspended = false
+    /// How many holders have the Hotkeys standing down, so the recorder and an open menu can
+    /// each hold them off without releasing the other's hold.
+    @ObservationIgnored private var suspensions = 0
 
     /// `'Slts'`, the four-character code Carbon tags Slots's Hotkeys with.
     @ObservationIgnored private static let signature = OSType(0x536C_7473)
@@ -55,22 +56,25 @@ final class Hotkeys {
         register(.openPalette)
     }
 
-    /// Stops both Hotkeys listening while the recorder waits for a key press.
+    /// Stops both Hotkeys listening while the recorder waits for a key press, or while a menu of
+    /// Slots's own tracks the mouse.
     ///
     /// A registered Hotkey is handled before the window sees the key, so a press of the
-    /// current binding would capture instead of becoming the new one. The states stay
-    /// as they were, so no row changes under the user.
+    /// current binding would capture instead of becoming the new one, and an open menu never sees
+    /// it at all: Carbon queues the press until the app's own event loop runs again, which menu
+    /// tracking holds off. The states stay as they were, so no row changes under the user.
     func suspend() {
-        guard !isSuspended else { return }
-        isSuspended = true
+        suspensions += 1
+        guard suspensions == 1 else { return }
         unregister(.capture)
         unregister(.openPalette)
     }
 
     /// Puts both Hotkeys back on their saved bindings and re-reads what became of each.
     func resume() {
-        guard isSuspended else { return }
-        isSuspended = false
+        guard suspensions > 0 else { return }
+        suspensions -= 1
+        guard suspensions == 0 else { return }
         register(.capture)
         register(.openPalette)
     }
@@ -91,7 +95,7 @@ final class Hotkeys {
         }
         // A recorder holding the Hotkeys off registers the new binding when it resumes,
         // so nothing fires between the key press and the end of the recording.
-        if !isSuspended { register(action) }
+        if suspensions == 0 { register(action) }
         return nil
     }
 
