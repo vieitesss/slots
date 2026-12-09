@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var captureSession: CaptureSession?
     private var preview: Preview?
     private var statusItem: NSStatusItem?
+    /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
+    private var isShowingTray = false
     private var hotkeys: Hotkeys?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         captureSession = CaptureSession(store: store, stage: stage)
         let preview = Preview(store: store, stage: stage)
+        // A filed Shot flies into the Menu bar icon, which is the status item.
+        preview.iconFrame = { [weak self] in self?.iconFrame }
+        preview.onFiling = { [weak self] in self?.showTrayGlyph() }
         // A capture ends at the Preview, which files or discards what it shows.
         captureSession?.onCaptured = { [weak preview] shot, origin in
             preview?.show(shot, from: origin)
@@ -69,10 +74,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showCurrentSlot(_ slot: Int) {
+        // The tray glyph holds the icon while a filed Shot settles into it; it puts the
+        // Current Slot back itself.
+        guard !isShowingTray else { return }
         statusItem?.button?.image = NSImage(
             systemSymbolName: "\(slot).square",
             accessibilityDescription: "Slot \(slot)"
         )
+    }
+
+    /// The Menu bar icon's frame in screen space, which is where a filed Shot flies.
+    private var iconFrame: NSRect? {
+        statusItem?.button?.window?.frame
+    }
+
+    /// Shows a tray glyph while a filed Shot lands, then puts the Current Slot back, so
+    /// the Shot visibly goes somewhere.
+    private func showTrayGlyph() {
+        isShowingTray = true
+        statusItem?.button?.image = NSImage(
+            systemSymbolName: "tray.and.arrow.down",
+            accessibilityDescription: "Filed"
+        )
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            isShowingTray = false
+            if let slot = store?.library.currentSlot {
+                showCurrentSlot(slot)
+            }
+        }
     }
 
     @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
@@ -120,9 +150,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func startCapture(_ sender: Any?) {
-        // A capture replaces the Preview: the Shot it shows is filed at once, so
-        // back-to-back captures never lose one.
-        preview?.fileNow()
+        // A capture replaces the Preview: the Shot it shows is filed at once, with no
+        // flight, so the capture starts over an empty stage and never loses a Shot.
+        preview?.fileAtOnce()
         captureSession?.start()
     }
 
