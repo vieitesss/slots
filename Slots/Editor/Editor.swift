@@ -706,21 +706,23 @@ final class Editor {
             isCommentFocused.toggle()
             return true
         }
-        // `Esc` leaves the Comment, then puts a drawing tool back to Select, and otherwise
-        // deselects the mark (spec 24, story 63).
+        // `Esc` leaves the Comment, then deselects the mark, and otherwise puts a drawing tool
+        // back to Select (spec 24, story 63).
         if flags.isEmpty, event.keyCode == UInt16(kVK_Escape) {
             if isCommentFocused {
                 isCommentFocused = false
                 return true
             }
             guard phase == .editing else { return false }
+            if selectedMark != nil {
+                selectedMark = nil
+                return true
+            }
             if tool != .select {
                 pick(.select)
                 return true
             }
-            guard selectedMark != nil else { return false }
-            selectedMark = nil
-            return true
+            return false
         }
         // The tools are on the left hand, and they are letters: the Comment keeps its typing
         // (spec 24, story 47).
