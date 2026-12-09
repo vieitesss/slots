@@ -395,6 +395,56 @@ struct CopyTests {
         #expect(FileManager.default.fileExists(atPath: clipboardFolder.path) == false)
     }
 
+    @Test func copiesAtOnceAllSucceedWhileTheOldFoldersGo() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let copies = caches.appending(path: "Copies", directoryHint: .isDirectory)
+
+        // No Comment: a band would draw the Comment, and the first band of a run is a CoreText
+        // font lookup that is not what this test is about.
+        let id = try writeShot(
+            in: root,
+            pixelSize: CGSize(width: 400, height: 300),
+            scale: 1,
+            comment: "",
+            original: try twoTonePNG(CGSize(width: 400, height: 300), top: (0.2, 0.8, 0.35), bottom: (0, 0.48, 1))
+        )
+        let store = try Store(root: root, caches: caches, pasteboard: Self.privatePasteboard())
+
+        // Two quick ⌘C presses, or a Copy and a drag-out, sweep the same day-old folders at the same
+        // time: whichever sweep loses the race finds the folder already gone, which is not a failure.
+        var failures: [String] = []
+        for round in 1...5 {
+            var stale: [URL] = []
+            for index in 0..<12 {
+                let folder = copies.appending(path: "old-\(round)-\(index)", directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try setModified(.now.addingTimeInterval(-25 * 60 * 60), of: folder)
+                stale.append(folder)
+            }
+
+            let copiesAtOnce = (0..<8).map { _ in
+                Task { @MainActor () -> String? in
+                    do {
+                        try await store.copy(id)
+                        return nil
+                    } catch {
+                        return "\(error)"
+                    }
+                }
+            }
+            for copy in copiesAtOnce {
+                if let failure = await copy.value { failures.append(failure) }
+            }
+            let survived = stale.filter { FileManager.default.fileExists(atPath: $0.path) }
+            #expect(survived.isEmpty, "day-old copy folders survived round \(round): \(survived)")
+        }
+
+        #expect(failures.count == 0, "\(failures.count) of 40 concurrent copies failed, first: \(failures.first ?? "")")
+    }
+
     @Test func aLongCommentWrapsInsteadOfBeingTruncated() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
