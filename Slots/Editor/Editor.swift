@@ -231,6 +231,9 @@ final class Editor {
     /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
     func copy() {
         guard phase == .editing else { return }
+        // A Comment typed in the last 300 ms is still on its way to the Store, and Copy reads the
+        // Shot from the Store: the pending write lands first, so what is copied is what is shown.
+        writeComment()
         Task {
             do {
                 try await store.copy(shotID)
@@ -245,7 +248,7 @@ final class Editor {
     /// `⌘↩`, and the Done button: a new Shot is filed into the chosen Slot, a saved one keeps
     /// its place, and the sheet flies into the Menu bar icon.
     func done() {
-        guard !isLeaving else { return }
+        guard !isLeaving, !isEnded else { return }
         file()
         endSession(.done(intoSlot: chosenSlot))
         // A sheet still arriving finishes at once rather than flying again.
@@ -259,7 +262,7 @@ final class Editor {
     /// The Discard button, and `⌘⌫`: a new Shot's folder goes, and the sheet drops away. A
     /// saved Shot has no Discard, so it keeps what it already has.
     func discard() {
-        guard isNewShot, !isLeaving else { return }
+        guard isNewShot, !isLeaving, !isEnded else { return }
         discardShot()
         endSession(.discard)
         // A sheet still arriving drops without the flight, so the Shot is gone at once.
@@ -274,6 +277,7 @@ final class Editor {
     /// (spec 24, story 45): the Shot is filed at once, so what follows starts over an empty
     /// stage and never loses an edit.
     func finishAtOnce() {
+        guard !isEnded else { return }
         if phase == .opening || phase == .editing {
             file()
             endSession(.done(intoSlot: chosenSlot))
@@ -407,13 +411,18 @@ final class Editor {
             return true
         }
         if flags == .command, event.keyCode == UInt16(kVK_Delete) {
-            // Discard is for a new Shot only; a saved Shot has no way to lose its edits.
+            // Discard is for a new Shot only; a saved Shot has no way to lose its edits, and
+            // ⌘⌫ belongs to the Comment.
+            guard isNewShot else { return false }
             discard()
             return true
         }
         if flags == .command,
            let characters = event.charactersIgnoringModifiers,
            let slot = Int(characters), (1...Library.slotCount).contains(slot) {
+            // The Slot chips are a new Shot's too; on a saved Shot the keys go where they would
+            // have gone.
+            guard isNewShot else { return false }
             pick(slot)
             return true
         }
@@ -453,7 +462,8 @@ final class Editor {
     }
 
     /// Hands the mouse to the sheet, or back to the app underneath: it takes clicks only while
-    /// the pointer is over the sheet or the tool column (spec 24, story 42).
+    /// the pointer is over the sheet or the tool column (spec 24, story 42). The keys are a
+    /// click's, not the pointer's, so hovering never takes them from the app underneath.
     private func pollPointer() {
         guard phase == .editing else {
             releaseMouse()
@@ -463,9 +473,6 @@ final class Editor {
         guard isInside != takesMouse else { return }
         takesMouse = isInside
         stage.takeMouse(isInside, on: screen)
-        if isInside {
-            takeKeys()
-        }
     }
 
     /// Gives the mouse back to the app underneath.
