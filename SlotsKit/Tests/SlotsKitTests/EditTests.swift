@@ -59,6 +59,35 @@ struct EditTests {
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
+    @Test func anEditRacingAFlushLeavesTheNewestShotOnDisk() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try savedShot(in: root)
+        let store = try Store(root: root, debounce: .milliseconds(20))
+
+        // An edit that lands while a flush is waiting for the edits before it must still be the
+        // one the flush writes: `shot.json` is made from the Shot as it is when the write happens.
+        for round in 0..<10 {
+            for step in 0..<5 {
+                var shot = try #require(store.shots[id])
+                shot.comment = "old-\(round)-\(step)"
+                store.updateShot(shot)
+            }
+
+            let flushing = Task { try await store.flush() }
+            await Task.yield()
+            var newest = try #require(store.shots[id])
+            newest.comment = "new-\(round)"
+            store.updateShot(newest)
+            try await flushing.value
+            try await store.flush()
+
+            #expect(store.shots[id]?.comment == "new-\(round)")
+            #expect(try shotOnDisk(root, id)["comment"] as? String == "new-\(round)")
+        }
+    }
+
     // MARK: - The editor session
 
     @Test func undoAndRedoCoverMarkupCropAndComment() async throws {
