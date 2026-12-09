@@ -8,8 +8,9 @@ import SwiftUI
 /// The panels host SwiftUI content: capture covers every screen and takes the mouse
 /// and keys there, while the Preview draws on the one screen its Shot came from and
 /// takes the mouse only while the pointer is over its card. The editor draws on one
-/// screen too: it takes the keys, and the mouse only over its sheet. The palette joins
-/// them here later. The stage is never ordered out. An idle stage draws nothing,
+/// screen too: it takes the keys, and the mouse only over its sheet. The palette draws on
+/// one screen too: it takes the keys, and the mouse only where its stack is. The stage is
+/// never ordered out. An idle stage draws nothing,
 /// ignores the mouse, and is fully transparent, so neither a click nor a screenshot
 /// reaches it.
 ///
@@ -123,8 +124,7 @@ final class Stage {
     /// Whether the presented surface takes the mouse from the app underneath. Only a
     /// surface drawn over the whole screen, like capture, does.
     private var takesMouse = true
-    /// The copy's pill while it is up, with the screen it says it on.
-    private var notice: CopyNotice?
+    /// The screen the copy's pill is up on, from the copy until the pill is gone.
     private var noticeScreen: CGDirectDisplayID?
     /// The pill's countdown and fade-out; a new copy replaces it.
     private var noticeTask: Task<Void, Never>?
@@ -225,7 +225,7 @@ final class Stage {
         guard draws(on: surface) else {
             surface.host.rootView = AnyView(EmptyView())
             surface.panel.keyHandler = nil
-            surface.panel.alphaValue = 0
+            updatePanelAlpha(for: surface)
             surface.panel.ignoresMouseEvents = true
             return
         }
@@ -234,7 +234,7 @@ final class Stage {
         // A surface that takes the mouse only over its own content must not become
         // key on that click: a Preview never takes focus.
         surface.panel.becomesKeyOnlyIfNeeded = !takesMouse
-        surface.panel.alphaValue = 1
+        updatePanelAlpha(for: surface)
         surface.panel.ignoresMouseEvents = !takesMouse
         surface.panel.orderFrontRegardless()
     }
@@ -273,7 +273,7 @@ final class Stage {
             surface.panel.keyHandler = nil
             surface.panel.becomesKeyOnlyIfNeeded = false
             // A pill up is still something to draw, so the panel stays on screen for it.
-            surface.panel.alphaValue = keepsPill(on: surface) ? 1 : 0
+            updatePanelAlpha(for: surface)
             surface.panel.ignoresMouseEvents = true
             surface.panel.resignKey()
         }
@@ -294,19 +294,20 @@ final class Stage {
     /// Motion is off (spec 24, Copy).
     func showCopyNotice(_ notice: CopyNotice, on screen: NSScreen?) {
         guard let screen else { return }
+        // The pill is no surface's content, so it waits for no `present`: the surfaces are made
+        // here when a copy lands first, and the one that says the line comes front for it.
+        sync()
         noticeTask?.cancel()
-        self.notice = notice
         noticeScreen = screen.displayID
         for surface in surfaces {
             guard surface.displayID == screen.displayID else {
-                surface.pill.rootView = AnyView(EmptyView())
-                surface.pill.alphaValue = 0
-                if !isPresented { surface.panel.alphaValue = 0 }
+                clearPill(on: surface)
+                updatePanelAlpha(for: surface)
                 continue
             }
             surface.pill.rootView = AnyView(CopyPill(notice: notice))
-            // A pill is something to draw: an empty stage becomes visible for it alone.
-            surface.panel.alphaValue = 1
+            updatePanelAlpha(for: surface)
+            surface.panel.orderFrontRegardless()
             if reduceMotion {
                 surface.pill.alphaValue = 1
             } else {
@@ -331,19 +332,27 @@ final class Stage {
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    /// Whether a surface still has the pill to draw though no surface owns the stage.
-    private func keepsPill(on surface: Surface) -> Bool {
-        notice != nil && noticeScreen == surface.displayID
+    /// A panel is on screen for a surface that draws on it, and for the pill while it says its
+    /// line there: a pill is something to draw, so an empty stage becomes visible for it alone.
+    private func updatePanelAlpha(for surface: Surface) {
+        let drawsSurface = isPresented && draws(on: surface)
+        let drawsPill = noticeScreen == surface.displayID
+        surface.panel.alphaValue = drawsSurface || drawsPill ? 1 : 0
+    }
+
+    /// Takes the pill off a surface at once, a fade still in flight included: its layer would
+    /// otherwise keep drawing what the view no longer holds.
+    private func clearPill(on surface: Surface) {
+        surface.pill.layer?.removeAllAnimations()
+        surface.pill.rootView = AnyView(EmptyView())
+        surface.pill.alphaValue = 0
     }
 
     /// The pill starts going: it fades out where Reduce Motion is off, and the stage may draw
     /// nothing again once it has.
     private func fadeOutNotice() {
-        let ended = noticeScreen
-        notice = nil
-        noticeScreen = nil
         guard !reduceMotion else { return }
-        for surface in surfaces where surface.displayID == ended {
+        for surface in surfaces where surface.displayID == noticeScreen {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Self.noticeFade
                 surface.pill.animator().alphaValue = 0
@@ -354,24 +363,22 @@ final class Stage {
     /// The pill's view goes, and a stage with no surface on it is fully transparent again.
     private func settleNotice() {
         noticeTask = nil
+        noticeScreen = nil
         for surface in surfaces {
-            surface.pill.rootView = AnyView(EmptyView())
-            surface.pill.alphaValue = 0
-            if !isPresented { surface.panel.alphaValue = 0 }
+            clearPill(on: surface)
+            updatePanelAlpha(for: surface)
         }
     }
 
     /// The pill goes with no fade, because a surface is arriving and must not share the screen
     /// with what an earlier copy left.
     private func endNoticeAtOnce() {
-        guard notice != nil || noticeScreen != nil else { return }
         noticeTask?.cancel()
         noticeTask = nil
-        notice = nil
         noticeScreen = nil
         for surface in surfaces {
-            surface.pill.rootView = AnyView(EmptyView())
-            surface.pill.alphaValue = 0
+            clearPill(on: surface)
+            updatePanelAlpha(for: surface)
         }
     }
 
