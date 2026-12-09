@@ -93,7 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
-        Task {
+        Task { [editor] in
+            // An open editor holds the last typed Comment in its own pending write, and a
+            // Re-capture's old image until its session ends: both land before the quit's own
+            // write (spec 24, story 150).
+            await editor?.finishForQuit()
             do {
                 try await store.flushForQuit()
             } catch {
