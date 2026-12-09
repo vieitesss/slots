@@ -18,6 +18,8 @@ struct HotkeyRecorder: View {
     /// one press two bindings.
     @Binding var recording: HotkeyAction?
 
+    @Environment(\.controlActiveState) private var controlActiveState
+
     /// Why the last press was refused, or nil when there is nothing to explain.
     @State private var hint: String?
     /// The system's symbolic Hotkeys, read once when the recording starts: they don't
@@ -42,6 +44,11 @@ struct HotkeyRecorder: View {
         // A recorder left listening while its window goes away would keep the Hotkeys
         // down for the rest of the session.
         .onDisappear { stop() }
+        // The keys belong to whatever the user switched to, so a recording ends there.
+        .onChange(of: controlActiveState) { _, state in
+            guard state != .key else { return }
+            stop()
+        }
     }
 
     /// The binding as the button prints it, or the invitation while recording.
