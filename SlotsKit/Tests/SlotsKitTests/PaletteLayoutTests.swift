@@ -155,6 +155,18 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(cards.last?.distance, 2)
     }
 
+    /// The pointer's card can go between two frames: a Shot deleted, moved to another Slot, or
+    /// reordered leaves its distance behind. A distance the stack no longer draws is no hover, so
+    /// every card is still a Shot of the Slot and each Shot is one card (spec 24, the stack).
+    func testAHoverTheStackNoLongerDrawsIsNoHover() {
+        // Two Shots with the first selected, hovering the third that a delete has just removed.
+        XCTAssertEqual(stack.cards(selected: 0, count: 2, hovered: 2).map(\.index), [1, 0])
+        // Three Shots with the second selected, hovering two above where the Slot now starts.
+        XCTAssertEqual(stack.cards(selected: 1, count: 3, hovered: -2).map(\.index), [0, 2, 1])
+        // An empty Slot draws no card, so a hover left over from the last Shot is no card either.
+        XCTAssertTrue(stack.cards(selected: 0, count: 0, hovered: 2).isEmpty)
+    }
+
     // MARK: - What a click closes
 
     /// A click on the Menu bar icon is Slots' own: it reaches the palette on its way down, before
