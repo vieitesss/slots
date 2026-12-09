@@ -608,13 +608,14 @@ final class Palette {
     }
 
     /// `⌘C`, and the footer's Copy: the selected Shot as the panel shows it, with the Comment
-    /// still being typed already on the Shot (spec 24, story 94).
+    /// still being typed already on the Shot (spec 24, story 94). The panel closes with it.
     func copyShot() {
         guard let id = selectedShot else { return }
         copy(id)
     }
 
-    /// Copy, from the Shot's menu: the flattened image and its Comment band.
+    /// Copy, from the Shot's menu: the flattened image and its Comment band. The panel closes
+    /// with it, as it does for every copy (spec 24, story 43).
     func copy(_ id: Shot.ID) {
         writeComment()
         Task {
@@ -624,9 +625,11 @@ final class Palette {
                 report(error, doing: "copy Shot \(id.uuidString)")
             }
         }
+        close()
     }
 
     /// Copy Image, from the Shot's menu: the flattened image with no band (spec 24, story 108).
+    /// The panel closes with it.
     func copyImage(_ id: Shot.ID) {
         writeComment()
         Task {
@@ -636,9 +639,11 @@ final class Palette {
                 report(error, doing: "copy the image of Shot \(id.uuidString)")
             }
         }
+        close()
     }
 
-    /// Copy Comment, from the Shot's menu: the Comment as plain text (spec 24, story 109).
+    /// Copy Comment, from the Shot's menu: the Comment as plain text (spec 24, story 109). The
+    /// panel closes with it.
     func copyComment(_ id: Shot.ID) {
         guard canCopyComment(id) else { return }
         writeComment()
@@ -649,6 +654,7 @@ final class Palette {
                 report(error, doing: "copy the Comment of Shot \(id.uuidString)")
             }
         }
+        close()
     }
 
     /// Whether a Shot has a Comment, so its Copy Comment is offered (spec 24, story 109).
@@ -678,12 +684,13 @@ final class Palette {
         store.library.slots.firstIndex { $0.shots.contains(id) }.map { $0 + 1 }
     }
 
-    /// `⌘⇧C`: the whole viewed Slot, one file per Shot, and nothing at all from an empty one.
+    /// `⌘⇧C`: the whole viewed Slot, one file per Shot, and nothing at all from an empty one. The
+    /// panel closes with it.
     func copySlot() {
         copySlot(currentSlot)
     }
 
-    /// Copy Slot, from the chip's menu (spec 24, story 110).
+    /// Copy Slot, from the chip's menu (spec 24, story 110). The panel closes with it.
     func copySlot(_ slot: Int) {
         guard hasShots(slot) else { return }
         writeComment()
@@ -694,9 +701,10 @@ final class Palette {
                 report(error, doing: "copy Slot \(slot)")
             }
         }
+        close()
     }
 
-    /// Copy Slot Comments, from the chip's menu (spec 24, story 111).
+    /// Copy Slot Comments, from the chip's menu (spec 24, story 111). The panel closes with it.
     func copySlotComments(_ slot: Int) {
         guard canCopySlotComments(slot) else { return }
         writeComment()
@@ -707,6 +715,7 @@ final class Palette {
                 report(error, doing: "copy the Comments of Slot \(slot)")
             }
         }
+        close()
     }
 
     /// `⌘,`, and the banner's Change…: the panel closes and Settings opens, where a Hotkey is
