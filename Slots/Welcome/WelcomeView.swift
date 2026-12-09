@@ -89,15 +89,19 @@ struct WelcomeView: View {
                     WelcomeWindow.bringToFront()
                 }
                 .frame(width: proxy.size.width, alignment: .top)
+                // Each slot keeps the card's width whether or not its step is the one
+                // showing: the row is slid by the step, so a slot that gave up its width
+                // would pull the step after it off the card.
+                //
                 // The recorders exist only while their step shows: one left behind would
                 // keep the Hotkeys standing down for the rest of the session.
-                Group {
+                ZStack(alignment: .top) {
                     if step == .shortcuts {
                         ShortcutsStep(hotkeys: hotkeys, recording: $recording)
                     }
                 }
                 .frame(width: proxy.size.width, alignment: .top)
-                Group {
+                ZStack(alignment: .top) {
                     if step == .openAtLogin {
                         OpenAtLoginStep(isOn: $openAtLogin)
                     }
