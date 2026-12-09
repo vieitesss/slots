@@ -278,9 +278,15 @@ struct PaletteView: View {
     }
 
     /// How a card enters and leaves the stack: it slides in from, or back out towards, the side
-    /// it sits on, fading as it goes, so the window past three each side does not pop.
+    /// it sits on by one stack step, fading as it goes, so the window past three each side does
+    /// not pop.
+    ///
+    /// The step is a fixed offset, not a `.move(edge:)` transition: `.move` throws the card off
+    /// the edge of whatever container it lands in, and the card is positioned in the stage, so it
+    /// crossed the screen instead of the stack.
     private func cardTransition(_ distance: Int) -> AnyTransition {
-        .move(edge: distance < 0 ? .top : .bottom).combined(with: .opacity)
+        let step = palette.stack.size(at: distance).height / 2
+        return .offset(y: distance < 0 ? -step : step).combined(with: .opacity)
     }
 
     /// One Shot's image, or a placeholder while it loads.
