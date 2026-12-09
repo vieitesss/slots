@@ -47,6 +47,19 @@ enum MarkupEditing {
         let point: CGPoint
     }
 
+    // MARK: - What the canvas draws
+
+    /// The Markup, with the mark a drag holds in its new place: a drag in progress shows where the
+    /// mark is going, and at rest this is the Shot's own Markup.
+    static func shown(_ markup: Markup, with previewMark: Mark?) -> Markup {
+        guard let previewMark else { return markup }
+        var shown = markup
+        if let index = shown.marks.firstIndex(where: { $0.id == previewMark.id }) {
+            shown.marks[index] = previewMark
+        }
+        return shown
+    }
+
     // MARK: - Picking
 
     /// The topmost mark under `point`, with `tolerance` image points of slack around a thin mark,
@@ -56,17 +69,16 @@ enum MarkupEditing {
     }
 
     /// Whether a click at `point` is on the mark: inside a filled shape or a lens, and near the
-    /// line of everything else, which is what a click on a thin mark needs.
+    /// line of everything else, which is what a click on a thin mark needs. A filled shape is
+    /// picked near its outline too, so one resized to no width or no height stays pickable.
     private static func hits(_ point: CGPoint, _ mark: Mark, tolerance: CGFloat) -> Bool {
         switch mark.kind {
         case .rect(let frame):
-            return mark.style.filled
-                ? frame.contains(point)
-                : distance(to: frame, from: point) <= tolerance
+            return (mark.style.filled && frame.contains(point))
+                || distance(to: frame, from: point) <= tolerance
         case .ellipse(let frame):
-            return mark.style.filled
-                ? ellipse(frame).contains(point)
-                : distance(toEllipse: frame, from: point) <= tolerance
+            return (mark.style.filled && ellipse(frame).contains(point))
+                || distance(toEllipse: frame, from: point) <= tolerance
         case .line(let from, let to), .arrow(let from, let to):
             return distance(to: (from, to), from: point) <= tolerance
         case .text(_, let frame, _):

@@ -327,12 +327,7 @@ final class Editor {
 
     /// What the sheet draws: the Shot's Markup with the mark the drag has in its new place.
     var shownMarkup: Markup {
-        guard let previewMark, let markup = shot?.markup else { return Markup() }
-        var shown = markup
-        if let index = shown.marks.firstIndex(where: { $0.id == previewMark.id }) {
-            shown.marks[index] = previewMark
-        }
-        return shown
+        MarkupEditing.shown(shot?.markup ?? Markup(), with: previewMark)
     }
 
     /// The mark the sheet draws selected: the one the drag has, or the Shot's own.
@@ -523,10 +518,11 @@ final class Editor {
         return true
     }
 
-    /// `⌫`: removes the selected mark as one edit (spec 24, story 58).
+    /// `⌫`, and the style bar's Delete: removes the selected mark as one edit (spec 24, story 58).
+    /// The `⌫` key asks whether the Comment has the keys before it comes here; the style bar's
+    /// button deletes whatever has the keys.
     func deleteSelectedMark() -> Bool {
-        guard phase == .editing, !isCommentFocused, let selectedMark, selectedMarkValue != nil
-        else { return false }
+        guard phase == .editing, let selectedMark, selectedMarkValue != nil else { return false }
         edit { $0.markup.marks.removeAll { $0.id == selectedMark } }
         self.selectedMark = nil
         return true

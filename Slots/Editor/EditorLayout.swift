@@ -386,8 +386,10 @@ enum EditorLayout {
     static func styleBarFrame(above mark: CGRect, size: CGSize, in sheet: CGRect) -> CGRect {
         let room = sheet.insetBy(dx: styleBarInset, dy: styleBarInset)
         let above = mark.minY - styleBarGap - size.height
-        let y = above < room.minY ? min(mark.maxY + styleBarGap, room.maxY - size.height) : above
+        let below = above < room.minY ? mark.maxY + styleBarGap : above
+        // A mark low in the Shot, or below it, keeps the bar in the sheet's room.
+        let y = min(max(below, room.minY), room.maxY - size.height)
         let x = min(max(mark.midX - size.width / 2, room.minX), room.maxX - size.width)
-        return CGRect(x: x, y: max(y, room.minY), width: size.width, height: size.height)
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 }
