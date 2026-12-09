@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var captureSession: CaptureSession?
     private var preview: Preview?
     private var editor: Editor?
+    private var palette: Palette?
     private var statusItem: NSStatusItem?
     /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
     private var isShowingTray = false
@@ -61,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.onOpenPalette = { [weak self] in self?.hotkeyOpenPalette() }
         hotkeys.start()
         self.hotkeys = hotkeys
+        palette = Palette(store: store, stage: stage, hotkeys: hotkeys)
 
         // Permissions only move on a read, so the moments they can have moved are the
         // moments Slots reads again. No timer: another app coming to the front covers a
@@ -164,8 +166,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clickTask = Task {
             await Permissions.shared.refresh()
             clickTask = nil
-            // A left click opens the palette once it exists.
-            guard isSecondaryClick else { return }
+            // A left click opens the palette, on the screen whose menu bar was clicked: the
+            // pointer is on it.
+            guard isSecondaryClick else {
+                palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
+                return
+            }
             let menu = makeMenu()
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
         }
@@ -189,8 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // The right-click Capture item is the fallback while the Capture Hotkey is
-        // in use by another app; Open Slots gains its action with a later item.
-        // Its title carries the Capture binding.
+        // in use by another app. Its title carries the Capture binding.
         let binding = hotkeys.map { " \($0.settings.capture.display)" } ?? ""
         let capture = NSMenuItem(
             title: "Capture\(binding)",
@@ -199,8 +204,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         capture.target = self
         menu.addItem(capture)
-        let openSlots = NSMenuItem(title: "Open Slots", action: nil, keyEquivalent: "")
-        openSlots.isEnabled = false
+        let openSlots = NSMenuItem(
+            title: "Open Slots",
+            action: #selector(openSlots(_:)),
+            keyEquivalent: ""
+        )
+        openSlots.target = self
         menu.addItem(openSlots)
 
         menu.addItem(.separator())
@@ -242,13 +251,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func hotkeyOpenPalette() {
-        // The palette arrives with app-palette. A press while the editor is open acts as Done
-        // first, as the Capture Hotkey does (spec 24, story 45).
+        // A press while the editor is open acts as Done first, as the Capture Hotkey does
+        // (spec 24, story 45).
         finishEditor()
-        // Nothing presents here yet, so the press ends any capture flow the way Esc would: a
-        // running capture comes back to the cursor, and a permission reading still in flight is
+        // A running capture ends the way Esc would: a permission reading still in flight is
         // dropped instead of drawing over what follows (issue #25).
         captureSession?.cancel()
+        // The palette goes where the pointer is, and it takes the stage: anything the two above
+        // left mid-flight is evicted rather than drawn over (spec 24, story 84).
+        palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
     }
 
     /// Opens the editor for one Shot. The editor owns itself until it ends.
@@ -274,6 +285,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings(_ sender: Any?) {
         SettingsWindow.open?()
+    }
+
+    /// The menu bar menu's Open Slots: the palette, where the pointer is.
+    @objc private func openSlots(_ sender: Any?) {
+        palette?.open(on: screen(containing: NSEvent.mouseLocation))
+    }
+
+    /// The screen a point is on, which is the one a surface opens on: the pointer's, or the menu
+    /// bar the pointer clicked.
+    private func screen(containing point: CGPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
     }
 
     @objc private func quit(_ sender: Any?) {
