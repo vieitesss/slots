@@ -142,22 +142,36 @@ struct PreviewCard: View {
                 slotButton(slot)
             }
             Spacer(minLength: 8)
-            Button { preview.openEditor(focusingComment: true) } label: {
-                Label("Comment", systemImage: "text.bubble")
+            actionButton("Comment", systemImage: "text.bubble", help: "Comment on this Shot") {
+                preview.openEditor(focusingComment: true)
             }
-            .help("Comment on this Shot")
-            Button { preview.copyAndFile() } label: {
-                Label("Copy", systemImage: "doc.on.doc")
+            actionButton("Copy", systemImage: "doc.on.doc", help: "Copy and file this Shot") {
+                preview.copyAndFile()
             }
-            .help("Copy and file this Shot")
-            Button { preview.discard() } label: {
-                Image(systemName: "xmark")
+            actionButton("Discard", systemImage: "xmark", help: "Discard this Shot") {
+                preview.discard()
             }
-            .help("Discard this Shot")
         }
         .buttonStyle(.plain)
         .font(.system(size: 11, weight: .medium))
         .frame(height: Self.actionsHeight)
+    }
+
+    /// One of the actions beside the Slot strip: its icon alone, in the same square hit
+    /// frame as a Slot button, so the whole row reads as one line of buttons.
+    private func actionButton(
+        _ title: String,
+        systemImage: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .help(help)
+        .accessibilityLabel(title)
     }
 
     /// One Slot of the strip: a click files the Shot into it and makes it current.
