@@ -31,7 +31,11 @@ struct ControlRow: View {
     // MARK: - Left
 
     @ViewBuilder private var left: some View {
-        if editor.isNewShot {
+        if editor.isCropping {
+            // The crop's row is Reset, Cancel, Apply, with Reset on the row's left: resetting is not
+            // a way out of the mode (spec 24, story 68).
+            action("Reset", symbol: "arrow.counterclockwise") { editor.resetCrop() }
+        } else if editor.isNewShot {
             ForEach(1...Library.slotCount, id: \.self) { slot in
                 slotChip(slot)
             }
@@ -75,18 +79,23 @@ struct ControlRow: View {
     // MARK: - Right
 
     @ViewBuilder private var right: some View {
-        if editor.isRecaptured {
-            // The Undo chip: one click undoes the Re-capture itself (spec 24, story 79).
-            action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
+        if editor.isCropping {
+            action("Cancel", symbol: "xmark") { editor.cancelCrop() }
+            action("Apply", symbol: "checkmark") { editor.applyCrop() }
+        } else {
+            if editor.isRecaptured {
+                // The Undo chip: one click undoes the Re-capture itself (spec 24, story 79).
+                action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
+            }
+            if !editor.isNewShot {
+                action("Re-capture", symbol: "camera") { editor.recapture() }
+            }
+            action("Copy", symbol: "doc.on.doc") { editor.copy() }
+            if editor.isNewShot {
+                action("Discard", symbol: "trash") { editor.discard() }
+            }
+            action("Done", symbol: "checkmark") { editor.done() }
         }
-        if !editor.isNewShot {
-            action("Re-capture", symbol: "camera") { editor.recapture() }
-        }
-        action("Copy", symbol: "doc.on.doc") { editor.copy() }
-        if editor.isNewShot {
-            action("Discard", symbol: "trash") { editor.discard() }
-        }
-        action("Done", symbol: "checkmark") { editor.done() }
     }
 
     /// The Undo chip's label: "Undo Re-captured" while the row has its room, "Undo" once it

@@ -193,6 +193,48 @@ struct EditTests {
         #expect(session.undoManager.canRedo == false)
     }
 
+    /// Under a drawn crop box `⌘Z` may undo the Comment's typing and nothing else, so the session
+    /// tells a Comment step from a Markup one at the top of either stack (spec 24, Undo).
+    @Test func aCommentStepIsTheOneUndoCanTellFromMarkup() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let id = try savedShot(in: root)
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+
+        session.edit { $0.markup.marks = [redRect] }
+        session.editComment { $0.comment = "A note" }
+
+        #expect(store.shots[id]?.markup.marks == [redRect])
+        #expect(store.shots[id]?.comment == "A note")
+        #expect(session.isCommentUndoTop)
+        #expect(session.undoManager.undoActionName == "Comment")
+
+        // Undoing the typing leaves the Markup step on top: `⌘Z` under a crop box stops here.
+        session.undoManager.undo()
+        #expect(store.shots[id]?.comment.isEmpty == true)
+        #expect(store.shots[id]?.markup.marks == [redRect])
+        #expect(session.isCommentUndoTop == false)
+        #expect(session.isCommentRedoTop)
+        #expect(session.undoManager.redoActionName == "Comment")
+
+        // A Markup step is not a Comment step forwards or backwards.
+        session.undoManager.undo()
+        #expect(session.isCommentUndoTop == false)
+        #expect(session.isCommentRedoTop == false)
+
+        // Redo mirrors it: the Markup comes back first, and the Comment is the step above it.
+        session.undoManager.redo()
+        #expect(store.shots[id]?.markup.marks == [redRect])
+        #expect(session.isCommentUndoTop == false)
+        #expect(session.isCommentRedoTop)
+        session.undoManager.redo()
+        #expect(store.shots[id]?.comment == "A note")
+        #expect(session.isCommentUndoTop)
+        #expect(session.isCommentRedoTop == false)
+    }
+
     @Test func anEditThatChangesNothingIsNotAStep() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }

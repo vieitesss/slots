@@ -16,6 +16,8 @@ public final class EditSession {
     static let editActionName = "Edit"
     /// The name a Re-capture shows in the Undo menu, and the one the "Re-captured" chip looks for.
     static let recaptureActionName = "Re-capture"
+    /// The name a Comment edit shows in the Undo menu, and the one `⌘Z` under a crop box looks for.
+    static let commentActionName = "Comment"
 
     public let shotID: Shot.ID
     /// The session's one stack. The Comment text view types into it too.
@@ -33,11 +35,22 @@ public final class EditSession {
 
     /// Applies one change to the Shot as its own undo step. A change that alters nothing is not a step.
     public func edit(_ change: (inout Shot) -> Void) {
+        apply(change, actionName: Self.editActionName)
+    }
+
+    /// Applies one change to the Comment as its own undo step, under the Comment's name: while a
+    /// crop box is drawn, `⌘Z` undoes the typing and never a Markup step under the box.
+    public func editComment(_ change: (inout Shot) -> Void) {
+        apply(change, actionName: Self.commentActionName)
+    }
+
+    /// Puts the change in the store as one undo step under `actionName`.
+    private func apply(_ change: (inout Shot) -> Void, actionName: String) {
         guard var shot = store.shots[shotID] else { return }
         let before = shot
         change(&shot)
         guard shot != before else { return }
-        transition(to: shot, undoingTo: before, actionName: Self.editActionName)
+        transition(to: shot, undoingTo: before, actionName: actionName)
     }
 
     /// Replaces the capture with a fresh one: the Markup and the crop go, the Comment and the Shot's
@@ -60,6 +73,16 @@ public final class EditSession {
     /// Whether Re-capture is the last change, for the "Re-captured" chip.
     public var isRecaptured: Bool {
         undoManager.canUndo && undoManager.undoActionName == Self.recaptureActionName
+    }
+
+    /// Whether the step `⌘Z` would undo is a Comment edit: the only step a drawn crop box lets undo.
+    public var isCommentUndoTop: Bool {
+        undoManager.canUndo && undoManager.undoActionName == Self.commentActionName
+    }
+
+    /// Whether the step `⇧⌘Z` would redo is a Comment edit: the same rule, forwards.
+    public var isCommentRedoTop: Bool {
+        undoManager.canRedo && undoManager.redoActionName == Self.commentActionName
     }
 
     /// How an editor session ends.
