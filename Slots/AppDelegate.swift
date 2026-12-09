@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: Store?
     private var captureSession: CaptureSession?
     private var statusItem: NSStatusItem?
+    private var hotkeys: Hotkeys?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store: Store
@@ -27,6 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
         trackCurrentSlot()
+
+        let hotkeys = Hotkeys()
+        hotkeys.onCapture = { [weak self] in self?.hotkeyCapture() }
+        hotkeys.onOpenPalette = { [weak self] in self?.hotkeyOpenPalette() }
+        hotkeys.start()
+        self.hotkeys = hotkeys
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -76,8 +83,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The right-click Capture item is the fallback while the Capture Hotkey is
         // in use by another app; Open Slots gains its action with a later item.
+        // Its title carries the Capture binding.
+        let binding = hotkeys.map { " \($0.settings.capture.display)" } ?? ""
         let capture = NSMenuItem(
-            title: "Capture",
+            title: "Capture\(binding)",
             action: #selector(startCapture(_:)),
             keyEquivalent: ""
         )
@@ -106,6 +115,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func startCapture(_ sender: Any?) {
         captureSession?.start()
     }
+
+    /// The Capture Hotkey takes the Menu item's path, so a press during a capture
+    /// cancels it.
+    func hotkeyCapture() {
+        startCapture(nil)
+    }
+
+    /// Filled by app-palette, which owns the palette.
+    func hotkeyOpenPalette() {}
 
     @objc private func openSettings(_ sender: Any?) {
         SettingsWindow.open?()
