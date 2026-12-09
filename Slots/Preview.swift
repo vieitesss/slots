@@ -399,7 +399,7 @@ final class Preview {
     /// Hover + `⌘C`, and the card's Copy button: copied so it can be pasted at once,
     /// and filed so it is still kept.
     func copyAndFile() {
-        guard let shot, !isCopying else { return }
+        guard let shot, !isCopying, !isLeaving else { return }
         // The countdown holds while the copy runs, so nothing files the Shot twice.
         isCopying = true
         pauseClock()
@@ -409,7 +409,7 @@ final class Preview {
             } catch {
                 report(error, doing: "copy Shot \(shot.uuidString)")
                 isCopying = false
-                guard self.shot == shot else { return }
+                guard self.shot == shot, !self.isLeaving else { return }
                 // The copy failed, so the card stays the Shot's and its countdown runs on.
                 lastTick = .now
                 startTimer()
