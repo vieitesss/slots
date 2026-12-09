@@ -47,7 +47,8 @@ struct MissingScreenRecordingPanel: View {
         .frame(width: 300)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         // The card is a click target of its own, so a click on it is not a click
-        // outside it.
+        // outside it: the shape alone does not stop the catcher underneath.
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .onTapGesture {}
     }
 }
