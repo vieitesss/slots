@@ -14,6 +14,14 @@ struct PaletteView: View {
     let palette: Palette
     let screen: NSScreen
 
+    /// Whether the system asks for less motion. The stack's cards jump to their new places
+    /// instead of sliding, as they always did.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How a selection move looks: short and eased out, so scrolling fast interrupts a card on
+    /// its way instead of queueing behind it (spec 24, Palette, the stack).
+    private static let selectionAnimation = Animation.easeOut(duration: 0.22)
+
     /// The panel's frame in the stage's coordinates, which is also what the palette hit-tests
     /// the pointer against. It is the palette's own, so the two cannot disagree.
     private var panelFrame: CGRect { palette.panelFrame }
@@ -206,25 +214,44 @@ struct PaletteView: View {
     /// The viewed Slot's Shots, the selected one centred and each step away smaller and behind.
     /// The card under the pointer comes forward in place, at full size: it is drawn last, and the
     /// rest are layered by their distance from it (spec 24, Palette, pointer).
+    ///
+    /// A card is a Shot rather than a place in the stack, so a selection move takes each card to
+    /// its new place with an animation instead of swapping the images of fixed slots.
     private var cards: some View {
-        let geometry = palette.stack
-        let index = palette.selectedIndex
-        let count = palette.shots.count
-        let hovered = palette.hovered
-        let order = geometry.drawOrder(above: index, below: count - index - 1, hovered: hovered)
-        return ForEach(order, id: \.self) { distance in
-            card(
-                distance,
-                size: distance == hovered ? geometry.card : geometry.size(at: distance)
-            )
+        let shots = palette.shots
+        let drawn = palette.stack.cards(
+            selected: palette.selectedIndex,
+            count: shots.count,
+            hovered: palette.hovered
+        )
+        let cards = drawn.enumerated().map { depth, card in
+            StackCard(id: shots[card.index], distance: card.distance, depth: depth)
         }
+        return ZStack {
+            ForEach(cards) { card in
+                self.card(card)
+            }
+        }
+        // A selection move is the only thing that slides the cards: the pointer brings one
+        // forward in place, and viewing another Slot swaps the whole set at once, because the
+        // selection it leaves is not a Shot of the one it arrives at.
+        .animation(reduceMotion ? nil : Self.selectionAnimation, value: palette.selected)
     }
 
-    private func card(_ distance: Int, size: CGSize) -> some View {
+    /// A card the stack draws: the Shot it is, how far it sits from the selection, and where it
+    /// falls in the draw order. The Shot is the card's identity, which is what keeps a card's
+    /// view alive while the selection moves.
+    private struct StackCard: Identifiable {
+        let id: Shot.ID
+        let distance: Int
+        let depth: Int
+    }
+
+    private func card(_ card: StackCard) -> some View {
+        let distance = card.distance
         let frame = palette.stack.frame(at: distance)
-        let index = palette.selectedIndex + distance
-        let id = palette.shots.indices.contains(index) ? palette.shots[index] : nil
-        let card = thumbnail(for: id)
+        let size = distance == palette.hovered ? palette.stack.card : palette.stack.size(at: distance)
+        return thumbnail(for: card.id)
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous))
             .overlay {
@@ -236,25 +263,29 @@ struct PaletteView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { palette.selectCard(at: distance) }
-        return Group {
-            if let id {
-                // A card dragged within the stack reorders it; dragged out of Slots it is the
-                // Shot's PNG, read only if a drop asks for it (spec 24, stories 96, 121).
-                card
-                    .draggable(containerItemID: id)
-            } else {
-                card
-            }
-        }
-        .contextMenu { if let id { shotMenu(id) } }
-        .help(distance == 0 ? "Selected Shot" : "Select this Shot")
-        .position(x: frame.midX, y: frame.midY)
+            // A card dragged within the stack reorders it; dragged out of Slots it is the Shot's
+            // PNG, read only if a drop asks for it (spec 24, stories 96, 121).
+            .draggable(containerItemID: card.id)
+            .contextMenu { shotMenu(card.id) }
+            .help(distance == 0 ? "Selected Shot" : "Select this Shot")
+            // A card that scrolls out of the window the stack draws goes the way it came.
+            .transition(cardTransition(distance))
+            .position(x: frame.midX, y: frame.midY)
+            // The layering is the draw order, which hover changes in place and a selection move
+            // changes at once: the card that comes forward is in front from the first frame.
+            .zIndex(Double(card.depth))
     }
 
-    /// One Shot's image, or a placeholder while it loads or when the Shot is not there.
-    private func thumbnail(for id: Shot.ID?) -> some View {
+    /// How a card enters and leaves the stack: it slides in from, or back out towards, the side
+    /// it sits on, fading as it goes, so the window past three each side does not pop.
+    private func cardTransition(_ distance: Int) -> AnyTransition {
+        .move(edge: distance < 0 ? .top : .bottom).combined(with: .opacity)
+    }
+
+    /// One Shot's image, or a placeholder while it loads.
+    private func thumbnail(for id: Shot.ID) -> some View {
         Group {
-            if let id, let image = palette.thumbnails[id] {
+            if let image = palette.thumbnails[id] {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fit)

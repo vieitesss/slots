@@ -1112,10 +1112,7 @@ final class Palette {
         let index = selectedIndex
         // The cards the stack draws at this selection, so the ones that just came into view
         // load into it.
-        let visible = stack.drawOrder(above: index, below: shots.count - index - 1)
-            .compactMap { distance in
-                shots.indices.contains(index + distance) ? shots[index + distance] : nil
-            }
+        let visible = stack.cards(selected: index, count: shots.count).map { shots[$0.index] }
         for id in visible where thumbnails[id] == nil {
             Task {
                 do {

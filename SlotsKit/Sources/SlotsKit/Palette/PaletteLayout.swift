@@ -356,6 +356,30 @@ public struct PaletteStack: Equatable, Sendable {
         return order
     }
 
+    /// One card the stack draws: the Shot's place in the Slot, and how far it sits from the
+    /// selection, negative above and positive below.
+    public struct Card: Equatable, Sendable {
+        public var index: Int
+        public var distance: Int
+
+        public init(index: Int, distance: Int) {
+            self.index = index
+            self.distance = distance
+        }
+    }
+
+    /// The cards the stack draws at a selection, farthest first, as the Shot each one is and how
+    /// far it sits from the selection: `count` Shots with `selected` chosen.
+    ///
+    /// Each Shot is a card once, and a card is its Shot rather than a place in the stack, so a
+    /// card keeps its identity while the selection moves and can be animated to its new place
+    /// (spec 24, Palette, the stack).
+    public func cards(selected: Int, count: Int, hovered: Int? = nil) -> [Card] {
+        guard count > 0 else { return [] }
+        return drawOrder(above: selected, below: count - selected - 1, hovered: hovered)
+            .map { Card(index: selected + $0, distance: $0) }
+    }
+
     /// The card a point in the panel's coordinates is over, as a distance from the selection,
     /// or nil when it is over none of them.
     ///
