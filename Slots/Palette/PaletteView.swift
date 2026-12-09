@@ -49,12 +49,16 @@ struct PaletteView: View {
             height: palette.panelSize.height,
             alignment: .topLeading
         )
-        // A chip's drag carries the Slot's files, one item per Shot (spec 24, stories 110, 121).
+        // A chip's drag carries the Slot's files, one item per Shot (spec 24, stories 110, 121),
+        // and a card's carries the Shot's, so the file is rendered only when a drop reads it.
         .dragContainer(for: SlotDragFile.self) { slotNumbers in
             slotNumbers.first.map(palette.slotDragFiles) ?? []
         }
-        // The panel's own drops: a Shot dragged inside it reorders or moves, and another app's
-        // drag is not taken for the panel's own (spec 24, stories 96–97).
+        .dragContainer(for: ShotDragFile.self) { shotIDs in
+            palette.shotDragFiles(shotIDs)
+        }
+        .onDragSessionUpdated { palette.dragSessionUpdated($0) }
+        // The panel takes its own Shot drags and no other app's drag.
         .onDrop(of: [.png, .fileURL], delegate: PaletteDropTarget(palette: palette))
     }
 
@@ -237,8 +241,7 @@ struct PaletteView: View {
                 // A card dragged within the stack reorders it; dragged out of Slots it is the
                 // Shot's PNG, read only if a drop asks for it (spec 24, stories 96, 121).
                 card
-                    .draggable(palette.shotDragFile(id))
-                    .onDragSessionUpdated { palette.dragSessionUpdated($0.phase) }
+                    .draggable(containerItemID: id)
             } else {
                 card
             }
@@ -285,8 +288,7 @@ struct PaletteView: View {
                 )
                 // The large view is the Shot too: dragged onto a chip it moves, dragged out of
                 // Slots it is Copy's PNG (spec 24, stories 97, 121).
-                .draggable(palette.shotDragFile(id))
-                .onDragSessionUpdated { palette.dragSessionUpdated($0.phase) }
+                .draggable(containerItemID: id)
                 .contextMenu { shotMenu(id) }
                 .position(x: frame.midX, y: frame.midY)
         } else {
@@ -454,30 +456,18 @@ struct PaletteView: View {
     }
 }
 
-/// The panel's own drop target: while one of its Shots is being dragged, the panel reads where
-/// the drag is — a Slot's chip, or a place in the stack — and lands it there. Another app's drag
-/// is not the panel's own, so it is refused (spec 24, stories 96–97, 121).
+/// The panel's drop target: another app's drag is not the panel's own, so it is refused here, and
+/// never reaches the panel's glass (spec 24, stories 96–97, 121).
+///
+/// Where one of the panel's own Shots lands is not decided here: macOS 26 hands an in-app drag to
+/// the drag session and not to this delegate, so the panel reads the target while the drag is in
+/// flight and lands it when the session says it ended.
 private struct PaletteDropTarget: DropDelegate {
     let palette: Palette
 
     func validateDrop(info: DropInfo) -> Bool { palette.isDraggingShot }
 
-    func dropEntered(info: DropInfo) {
-        palette.setDropTarget(palette.dropTarget(at: info.location))
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        palette.setDropTarget(palette.dropTarget(at: info.location))
-        return DropProposal(operation: .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        palette.setDropTarget(nil)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        palette.drop(at: info.location)
-    }
+    func performDrop(info: DropInfo) -> Bool { palette.isDraggingShot }
 }
 
 /// A Slot's name while it is being renamed: a plain field on its chip, `↩` to keep the name and

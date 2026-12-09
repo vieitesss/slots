@@ -1,13 +1,16 @@
 import CoreTransferable
 import Foundation
+import SlotsKit
 import UniformTypeIdentifiers
 
 /// One Shot on its way out of Slots: the PNG Copy gives it, with its Comment band and nothing
 /// else, which is the file Copy names for it (spec 24, stories 106, 119, 121).
 ///
-/// The file is rendered inside `file` when the drop reads it, never when the drag starts, so a
-/// drag that lands back on Slots writes nothing (spec 24, Drag-out).
-struct ShotDragFile: Transferable {
+/// A card's drag names its Shot and the panel's container renders the file, so nothing is rendered
+/// when the drag starts: a Shot dropped back inside the panel writes nothing (spec 24, Drag-out).
+struct ShotDragFile: Transferable, Identifiable {
+    /// The Shot being dragged.
+    let id: Shot.ID
     /// The PNG Copy writes for this Shot, rendered when a drop asks for it.
     let file: @Sendable () async throws -> URL
 

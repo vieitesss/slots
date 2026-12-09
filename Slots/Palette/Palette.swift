@@ -68,6 +68,22 @@ final class Palette {
     /// need no pasteboard type of its own (spec 24, stories 96–97, 121).
     private(set) var draggingShot: Shot.ID?
     private(set) var dropTarget: PaletteDropSpot?
+    /// The Copies the panel's own drags rendered, by drag. A drag's file is rendered when a drop
+    /// asks for one, which can be after the drag itself has ended, so each drag's Copy waits for
+    /// that drag's verdict: a drag another app took keeps it, and one that ended inside the panel,
+    /// or was cancelled, throws it away, so a Shot dropped back into the panel writes nothing
+    /// (spec 24, Drag-out).
+    private var dragCopies: [Int: DragCopy] = [:]
+    /// The drag in flight, which names the Copy it renders.
+    private var dragNumber = 0
+
+    private struct DragCopy {
+        var file: URL?
+        /// Whether another app took the drag's frame, which keeps the Copy it rendered.
+        var delivered = false
+        /// Whether the drag is over, which is when its Copy can be settled.
+        var ended = false
+    }
     /// What `↩` hands the editor.
     var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
 
@@ -704,22 +720,32 @@ final class Palette {
     /// A Shot dragged out of Slots: the PNG Copy gives it, with its Comment band, as a file URL and
     /// as a PNG, which is the pair Copy puts on the pasteboard (spec 24, stories 106, 119, 121).
     ///
-    /// Nothing is rendered here: the file is read when a drop asks for one, so a drag that ends
-    /// inside the panel writes nothing at all (spec 24, Drag-out).
-    func shotDragFile(_ id: Shot.ID) -> ShotDragFile {
+    /// Nothing is rendered here: the card names its Shot, and the file is read when a drop asks
+    /// for one, so a drag that ends inside the panel writes nothing at all (spec 24, Drag-out).
+    func shotDragFiles(_ ids: [Shot.ID]) -> [ShotDragFile] {
+        guard let id = ids.first else { return [] }
         draggingShot = id
+        // A new drag renders its own file, whatever the last one left behind.
+        dragNumber += 1
+        let number = dragNumber
+        // A Copy still to come belongs to this drag or the one before it: older ones never came.
+        dragCopies = dragCopies.filter { $0.value.file != nil || $0.key >= number - 2 }
         writeComment()
-        return ShotDragFile { [weak self] in
-            guard let self else { throw PaletteDragError.noFile }
-            return try await self.shotFile(id)
+        return ids.map { id in
+            ShotDragFile(id: id) { [weak self] in
+                guard let self else { throw PaletteDragError.noFile }
+                return try await self.shotFile(id, drag: number)
+            }
         }
     }
 
     /// The file Copy renders for one Shot, made when a drop asks for it.
-    private func shotFile(_ id: Shot.ID) async throws -> URL {
+    private func shotFile(_ id: Shot.ID, drag number: Int) async throws -> URL {
         guard let file = try await store.copyFiles(for: id).first else {
             throw PaletteDragError.noFile
         }
+        dragCopies[number, default: DragCopy()].file = file
+        settleDragCopy(number)
         return file
     }
 
@@ -776,17 +802,82 @@ final class Palette {
         dropTarget = spot
     }
 
-    /// The drag landed inside the panel: the Shot reorders in the stack, or moves to the chip it
-    /// was dropped on, which does nothing when that is the Slot it already lives in
-    /// (spec 24, stories 96–97). No file is read, either way.
-    func drop(at point: CGPoint) -> Bool {
-        guard let id = draggingShot, let target = dropTarget(at: point) else { return false }
-        endDrag()
+    /// One of the panel's drags moved through its session: where the Shot would land is read while
+    /// the drag is in flight, and it lands when the session says the drag ended, which is the one
+    /// end of the drag whichever way it ended (spec 24, stories 96–97).
+    ///
+    /// A Shot dragged out of a card reaches no drop delegate of the panel — the panel is its own
+    /// drag's source, and macOS 26 delivers an in-app drag to the session, not to the drop — so the
+    /// session decides, from the place the drag last said it would land.
+    func dragSessionUpdated(_ session: DragSession) {
+        switch session.phase {
+        case .active: setDropTarget(pointerDropTarget())
+        case .ended: land()
+        default: break
+        }
+    }
+
+    /// The drag ended: a Shot dropped over a chip or over the stack lands there, and one whose
+    /// drag was cancelled lands nowhere, wherever the pointer was (spec 24, stories 96–97).
+    ///
+    /// The session's operation is not asked which of the two it was: a Shot dropped back into the
+    /// panel reports a cancel too. What ended the session does instead — `Esc` cancels a drag and
+    /// ends its session under the key, where a drop ends it under the mouse up — and where the
+    /// pointer is says whether the drop was the panel's own or another app's.
+    private func land() {
+        defer { endDrag() }
+        let isCancelled = NSApp.currentEvent?.type == .keyDown
+        let isInside = isPointerInsidePanel
+        // Only a drag whose frame went to another app is a copy out of the panel: a cancelled drag
+        // and the panel's own drop are moves in the library, and leave no Copy behind.
+        endDragCopies(kept: !isCancelled && !isInside)
+        guard let id = draggingShot, isInside, !isCancelled, let target = dropTarget else { return }
         switch target {
         case .chip(let slot): moveShot(id, to: slot)
         case .stack(let index): reorderShot(id, to: index)
         }
-        return true
+    }
+
+    /// Whether the pointer is over the panel, which is whether a drop is the panel's own.
+    private var isPointerInsidePanel: Bool {
+        screen.map { panelFrame.contains(Self.stagePoint(NSEvent.mouseLocation, on: $0)) } ?? false
+    }
+
+    /// The drag in flight is over, and whether another app took its frame: the two are recorded
+    /// together because the Copy it rendered waits on both.
+    private func endDragCopies(kept: Bool) {
+        var copy = dragCopies[dragNumber, default: DragCopy()]
+        copy.ended = true
+        copy.delivered = kept
+        dragCopies[dragNumber] = copy
+        settleDragCopy(dragNumber)
+    }
+
+    /// A drag's Copy is settled once the drag has ended and the Copy it rendered is known, and is
+    /// thrown away unless another app took the drag's frame (spec 24, Drag-out).
+    private func settleDragCopy(_ number: Int) {
+        guard let copy = dragCopies[number], copy.ended, let file = copy.file else { return }
+        dragCopies[number] = nil
+        if !copy.delivered { discard(file) }
+    }
+
+    /// The Copy goes, folder and all, so nothing a Shot's drag does inside the panel is left in the
+    /// Copies folder.
+    private func discard(_ copy: URL) {
+        try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+    }
+
+    /// The chip or place a drag the panel started would land on, read where the pointer is, which is
+    /// where the Shot goes when the drag ends.
+    private func pointerDropTarget() -> PaletteDropSpot? {
+        guard let screen else { return nil }
+        let stage = Self.stagePoint(NSEvent.mouseLocation, on: screen)
+        return dropTarget(at: panelPoint(stage))
+    }
+
+    /// A point in the stage's coordinates, in the panel's, which is what its rules are written in.
+    private func panelPoint(_ stagePoint: CGPoint) -> CGPoint {
+        CGPoint(x: stagePoint.x - panelFrame.minX, y: stagePoint.y - panelFrame.minY)
     }
 
     /// A dragged Shot lands at `index` in its Slot and is chosen there, so the stack and the large
@@ -798,19 +889,9 @@ final class Palette {
     }
 
     /// The drag is over, landed or not: nothing is being carried and no chip is its target.
-    ///
-    /// The drag session says when, so a drop and the end of the drag never race
-    /// (spec 24, stories 96–97).
     private func endDrag() {
         draggingShot = nil
         dropTarget = nil
-    }
-
-    /// One of the panel's drags moved through its session: its end is the one true end of the
-    /// drag, whichever way it ended (spec 24, stories 96–97).
-    func dragSessionUpdated(_ phase: DragSession.Phase) {
-        guard case .ended = phase else { return }
-        endDrag()
     }
 
     // MARK: - The Comment
