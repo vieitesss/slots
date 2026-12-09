@@ -41,4 +41,4 @@ Launch the built binary with its own library and the welcome card skipped:
 
 ## Worktrees
 
-Worktrees live under `/Users/vieitesprefapp/personal/slots-wt/<item>`. The gate gives each its own DerivedData folder, so parallel builds never collide.
+The main checkout at `/Users/vieitesprefapp/personal/slots` stays on `main`: never switch it to another branch. Work on a branch in a worktree under `/Users/vieitesprefapp/personal/slots-wt/<item>`, merge it into `main` from the main checkout, then remove the worktree. The gate gives each worktree its own DerivedData folder, so parallel builds never collide.
