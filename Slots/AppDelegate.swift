@@ -64,6 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    /// Slots lives in the menu bar, so no window closing is a reason to quit. SwiftUI
+    /// answers `true` by default, and every transient surface is a panel: closing the
+    /// last one, the Capture overlay or the grant bar, asked to terminate the app.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`.
     private func trackCurrentSlot() {
         guard let store else { return }
