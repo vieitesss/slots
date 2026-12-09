@@ -183,15 +183,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // read, so it never offers to allow a permission that is already on.
         clickTask = Task {
             await Permissions.shared.refresh()
-            clickTask = nil
-            // A left click opens the palette, on the screen whose menu bar was clicked: the
-            // pointer is on it.
-            guard isSecondaryClick else {
-                palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
-                return
+            // The menu tracks the mouse in a run loop of its own until it closes, so it is
+            // popped up from the run loop rather than from the Task: a job parked inside
+            // `popUp` holds the main actor, and the quit that answers from a job of its own
+            // (spec 24, story 150) would wait for it forever.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    defer { self.clickTask = nil }
+                    // A left click opens the palette, on the screen whose menu bar was clicked:
+                    // the pointer is on it.
+                    guard isSecondaryClick else {
+                        self.palette?.toggle(on: self.screen(containing: NSEvent.mouseLocation))
+                        return
+                    }
+                    let menu = self.makeMenu()
+                    menu.popUp(
+                        positioning: nil,
+                        at: NSPoint(x: 0, y: sender.bounds.height + 4),
+                        in: sender
+                    )
+                }
             }
-            let menu = makeMenu()
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
         }
     }
 
