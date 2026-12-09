@@ -55,18 +55,13 @@ struct EditorSheet: View {
     }
 
     private var image: some View {
-        Group {
-            if let captured = editor.image {
-                Image(decorative: captured, scale: 1)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            } else {
+        ZStack {
+            if editor.image == nil {
                 Rectangle().fill(Color.primary.opacity(0.08))
             }
+            // The Shot and its Markup, drawn the way Copy draws them.
+            MarkupCanvas(editor: editor)
         }
-        .contentShape(Rectangle())
-        // A click on the Shot gives the editor the keys back, the same as one on the glass.
-        .onTapGesture { editor.takeKeys() }
     }
 
     /// The tool column, the Comment, and the control row: they fade in behind the opening
@@ -83,10 +78,10 @@ struct EditorSheet: View {
         .allowsHitTesting(editor.phase == .editing)
     }
 
-    /// The empty glass column the markup tools arrive in: 46 pt wide, 14 pt left of the sheet,
-    /// aligned with its top.
+    /// The tool column: glass, with the tools, the colour swatch, and Crop inside it. It fades in
+    /// with the Comment and the control row, and nothing in it takes a click on its own.
     private var toolColumn: some View {
-        Color.clear
+        ToolColumn(editor: editor)
             .glassEffect(
                 .regular,
                 in: RoundedRectangle(

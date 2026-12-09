@@ -77,12 +77,27 @@ enum EditorLayout {
     /// The room the Comment's text view keeps above and below its first and last line.
     static let commentInset: CGFloat = 4
 
-    /// The tool column: 46 pt wide, 14 pt left of the sheet, aligned with its top. Markup is
-    /// a later item, so the column is an empty placeholder holding the place and the width.
+    /// The tool column: 46 pt wide, 14 pt left of the sheet, aligned with its top.
     static let toolColumnWidth: CGFloat = 46
     static let toolColumnGap: CGFloat = 14
-    static let toolColumnHeight: CGFloat = 240
     static let toolColumnCornerRadius: CGFloat = 14
+
+    /// What the column keeps around its buttons, and the room one tool's button takes.
+    static let toolColumnPadding: CGFloat = 8
+    static let toolButtonSize: CGFloat = 30
+    static let toolButtonSpacing: CGFloat = 2
+    /// The room the divider above Crop keeps on each side.
+    static let toolDividerSpacing: CGFloat = 4
+
+    /// The tool column's height: Select, the eight drawing tools, the colour swatch, a divider,
+    /// and Crop, in the column's own padding.
+    static var toolColumnHeight: CGFloat {
+        toolColumnPadding * 2
+            + toolButtonSize * 11
+            + toolButtonSpacing * 11
+            + toolDividerSpacing * 2
+            + 1
+    }
 
     // MARK: - The sheet
 
