@@ -88,6 +88,48 @@ struct EditTests {
         }
     }
 
+    /// Puts one Comment on a Shot and leaves the write to the background writer.
+    private func edit(_ id: Shot.ID, comment: String, in store: Store) throws {
+        var shot = try #require(store.shots[id])
+        shot.comment = comment
+        store.updateShot(shot)
+    }
+
+    @Test func anEditToAGoneShotDoesNotBringItsFolderBack() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let size = CGSize(width: 20, height: 20)
+        let capture = try whitePNG(size)
+
+        // A pending Shot, discarded from the Preview while its edit waits for the debounce.
+        let discarded = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
+        try edit(discarded, comment: "before Discard", in: store)
+        try store.discardPendingShot()
+
+        // A saved Shot deleted, with the undo toast gone.
+        let deleted = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
+        try store.filePendingShot(into: 1)
+        try edit(deleted, comment: "before Delete", in: store)
+        try store.deleteShot(deleted)
+        try store.finalizeDelete(deleted)
+
+        // A saved Shot cleared away with its Slot.
+        let cleared = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
+        try store.filePendingShot(into: 2)
+        try edit(cleared, comment: "before Clear Slot", in: store)
+        try store.clearSlot(2)
+
+        try await store.flush()
+
+        // A Shot the Store no longer holds is not written: no folder, no stray `shot.json`.
+        for id in [discarded, deleted, cleared] {
+            #expect(store.shots[id] == nil)
+            #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).path) == false)
+        }
+    }
+
     // MARK: - The editor session
 
     @Test func undoAndRedoCoverMarkupCropAndComment() async throws {
