@@ -9,9 +9,9 @@ import SwiftUI
 ///
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
 /// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
-/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, and `Tab` into and
-/// out of the Comment. Every change goes through `EditSession`, and Done or Discard ends the
-/// session.
+/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
+/// out of the Comment, and `V R E S A T D F Z C` the Markup tools while it is not typing. Every
+/// change goes through `EditSession`, and Done or Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -58,6 +58,21 @@ final class Editor {
     /// Whether the last change was a Re-capture, which is what shows the row's Undo chip. The
     /// session's stack is not observable, so the editor keeps the answer here.
     private(set) var isRecaptured = false
+    /// The tool the column has active, and whether pressing it again locked it on so it draws
+    /// mark after mark (spec 24, stories 47-49).
+    private(set) var tool = MarkupTool.select
+    private(set) var isToolLocked = false
+    /// The mark drawn last, which the sheet outlines. Picking the marks already on the Shot is
+    /// still to come.
+    private(set) var selectedMark: Mark.ID?
+    /// The drag in progress over the Shot, in image points, and the mark it is drawing: drawn as
+    /// it goes, so a mark looks the same before and after it lands.
+    private(set) var draft: MarkupDraft?
+    /// What each tool draws its next mark with: each tool's own, for the editor's lifetime, and
+    /// not a setting (spec 24, story 61).
+    private(set) var styles = MarkupTool.defaultStyles
+    /// The tool whose style the swatch shows while Select is active and no mark is selected.
+    private(set) var lastDrawingTool = MarkupTool.rectangle
 
     /// Runs a fresh capture and hands the image back instead of filing a Shot: the app's Capture
     /// session in Re-capture mode (spec 24, Re-capture).
@@ -250,6 +265,125 @@ final class Editor {
         isRecaptured = session.isRecaptured
     }
 
+    // MARK: - Markup
+
+    /// A tool's style for its next mark, which is what the swatch shows when nothing is selected.
+    func style(for tool: MarkupTool) -> Mark.Style {
+        styles[tool] ?? tool.defaultStyle
+    }
+
+    /// The tool the swatch's popover styles: the selected mark's, or the column's own tool.
+    var styleTool: MarkupTool {
+        selectedMarkValue.map { MarkupTool.tool(for: $0.kind) }
+            ?? (tool.isDrawing ? tool : lastDrawingTool)
+    }
+
+    /// The style the swatch shows and changes: the selected mark's, or the tool's next mark's.
+    var style: Mark.Style {
+        selectedMarkValue?.style ?? style(for: styleTool)
+    }
+
+    /// The selected mark, if the Markup still holds it: an undo may have taken it away.
+    var selectedMarkValue: Mark? {
+        guard let selectedMark else { return nil }
+        return shot?.markup.marks.first { $0.id == selectedMark }
+    }
+
+    /// The mark the drag in progress draws, with its tool's style, for the sheet to show.
+    var draftMark: Mark? {
+        guard let draft, let kind = draft.kind else { return nil }
+        return Mark(kind: kind, style: style(for: draft.tool))
+    }
+
+    /// Picks a tool, from its key or from a click on the column. Pressing the tool that is
+    /// already on locks it there, so it draws mark after mark, or unlocks it again
+    /// (spec 24, stories 48-49).
+    func pick(_ tool: MarkupTool) {
+        guard phase == .editing else { return }
+        if tool == self.tool, tool.isDrawing {
+            isToolLocked.toggle()
+            return
+        }
+        self.tool = tool
+        isToolLocked = false
+        if tool.isDrawing {
+            lastDrawingTool = tool
+        }
+        // A mark being drawn belongs to the tool that was on; switching tools abandons it.
+        draft = nil
+    }
+
+    /// A drag over the Shot, in the canvas's own coordinates: it starts the mark, and draws it
+    /// as the pointer moves. `endMark` files it (spec 24, stories 46-51, 55).
+    func dragMark(to point: CGPoint, shift: Bool) {
+        guard phase == .editing else { return }
+        takeKeys()
+        guard tool.isDrawing else {
+            // Select is the only tool that picks a mark, and picking one that is already there
+            // comes with moving it: a press on the image deselects.
+            if tool == .select { selectedMark = nil }
+            return
+        }
+        let point = imagePoint(point)
+        guard var draft else {
+            self.draft = MarkupDraft(tool: tool, path: [point], isConstrained: shift)
+            return
+        }
+        draft.isConstrained = shift
+        if draft.tool == .pen || draft.tool == .highlighter {
+            // A freehand stroke follows the pointer, keeping every step that moves at all.
+            if let last = draft.path.last,
+               hypot(point.x - last.x, point.y - last.y) >= MarkupDraft.strokeStep {
+                draft.path.append(point)
+            }
+        } else {
+            // A shape only needs where the drag started and where it is now.
+            draft.path = [draft.path[0], point]
+        }
+        self.draft = draft
+    }
+
+    /// The drag's end: what it drew becomes one undo step, the mark drawn becomes the selected
+    /// mark, and a tool that is not locked goes back to Select (spec 24, stories 48-49, 56).
+    ///
+    /// A drag that drew nothing changes nothing: no mark, and no undo step.
+    func endMark() {
+        guard let draft else { return }
+        self.draft = nil
+        guard let kind = draft.kind else { return }
+        let mark = Mark(kind: kind, style: style(for: draft.tool))
+        edit { $0.markup.marks.append(mark) }
+        selectedMark = mark.id
+        if !isToolLocked {
+            tool = .select
+        }
+    }
+
+    /// A point in the canvas's coordinates in image points, which is the Shot's cropped part.
+    private func imagePoint(_ point: CGPoint) -> CGPoint {
+        let mapped = MarkupDraft.imagePoint(
+            point,
+            viewSize: frames.shot.size,
+            imagePoints: shotPoints
+        )
+        guard let crop = shot?.crop else { return mapped }
+        return CGPoint(x: mapped.x + crop.minX, y: mapped.y + crop.minY)
+    }
+
+    /// Changes the style the swatch shows: the selected mark's, and its tool's next mark's
+    /// (spec 24, stories 60-61).
+    func restyle(_ change: (inout Mark.Style) -> Void) {
+        var style = self.style
+        change(&style)
+        guard style != self.style else { return }
+        // The tool remembers how it drew, so the next mark of its kind looks like this one.
+        styles[styleTool] = style
+        guard let selectedMark,
+              let index = shot?.markup.marks.firstIndex(where: { $0.id == selectedMark })
+        else { return }
+        edit { $0.markup.marks[index].style = style }
+    }
+
     /// Picks the Slot Done files into: a chip, or `⌘1`-`⌘5`.
     func pick(_ slot: Int) {
         guard phase == .editing, isNewShot, (1...Library.slotCount).contains(slot) else { return }
@@ -322,6 +456,12 @@ final class Editor {
     private func refresh() {
         comment = shot?.comment ?? ""
         isRecaptured = session.isRecaptured
+        // A drag must not outlive the Markup it was drawn on, and an undo can take the selected
+        // mark away.
+        draft = nil
+        if let selectedMark, shot?.markup.marks.contains(where: { $0.id == selectedMark }) != true {
+            self.selectedMark = nil
+        }
         load()
     }
 
@@ -538,8 +678,28 @@ final class Editor {
             isCommentFocused.toggle()
             return true
         }
-        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape), isCommentFocused {
-            isCommentFocused = false
+        // `Esc` leaves the Comment, then puts a drawing tool back to Select, and otherwise
+        // deselects the mark (spec 24, story 63).
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape) {
+            if isCommentFocused {
+                isCommentFocused = false
+                return true
+            }
+            guard phase == .editing else { return false }
+            if tool != .select {
+                pick(.select)
+                return true
+            }
+            guard selectedMark != nil else { return false }
+            selectedMark = nil
+            return true
+        }
+        // The tools are on the left hand, and they are letters: the Comment keeps its typing
+        // (spec 24, story 47).
+        if flags.isEmpty, !isCommentFocused, phase == .editing,
+           let character = event.charactersIgnoringModifiers?.first,
+           let tool = MarkupTool.tool(for: character) {
+            pick(tool)
             return true
         }
         return false
