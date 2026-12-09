@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
     private var isShowingTray = false
+    /// The pending end of the tray glyph, cancelled when a new file replaces it.
+    private var trayGlyph: Task<Void, Never>?
     private var hotkeys: Hotkeys?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -91,13 +93,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows a tray glyph while a filed Shot lands, then puts the Current Slot back, so
     /// the Shot visibly goes somewhere.
     private func showTrayGlyph() {
+        // A second file restarts the 0.6 s: the glyph stays up from the latest one.
+        trayGlyph?.cancel()
         isShowingTray = true
         statusItem?.button?.image = NSImage(
             systemSymbolName: "tray.and.arrow.down",
             accessibilityDescription: "Filed"
         )
-        Task { @MainActor in
+        trayGlyph = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             isShowingTray = false
             if let slot = store?.library.currentSlot {
                 showCurrentSlot(slot)
