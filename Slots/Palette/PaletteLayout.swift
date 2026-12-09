@@ -249,6 +249,38 @@ enum PaletteLayout {
         }
         return best?.index
     }
+
+    // MARK: - What a drag in the panel lands on
+
+    /// The Slot whose chip holds `point`, or nil when no chip does (spec 24, story 97).
+    static func chip(at point: CGPoint, showingBanner banner: Bool = false) -> Int? {
+        (1...Library.slotCount).first { chipFrame($0, showingBanner: banner).contains(point) }
+    }
+
+    /// What a drag landing at `point` in the panel's coordinates is dropped on (spec 24, stories
+    /// 96–97): a Slot's chip, or the place in the stack the point means. Anywhere else in the
+    /// panel is no target at all.
+    static func dropSpot(
+        at point: CGPoint,
+        stack: PaletteStack,
+        selected: Int,
+        count: Int,
+        showingBanner banner: Bool = false
+    ) -> PaletteDropSpot? {
+        if let slot = chip(at: point, showingBanner: banner) { return .chip(slot) }
+        guard stackFrame(showingBanner: banner).contains(point) else { return nil }
+        return .stack(stack.dropIndex(at: point, selected: selected, count: count))
+    }
+}
+
+/// What a drag inside the panel lands on: a Slot's chip, or a place in the stack, as the index in
+/// the Slot the dragged Shot takes (spec 24, stories 96–97).
+///
+/// The panel keeps no drag type of its own: a drag that started in the panel is a Shot it already
+/// knows, so its own drops are decided without a custom pasteboard type (spec 24, Drag-out).
+enum PaletteDropSpot: Equatable {
+    case chip(Int)
+    case stack(Int)
 }
 
 /// The flat narrowing stack the viewed Slot's Shots make: the selected Shot centred at full
@@ -331,6 +363,19 @@ struct PaletteStack: Equatable {
             if step <= below, frame(at: step).contains(point) { return step }
         }
         return nil
+    }
+
+    /// The index in the Slot that a drop at `point` in the panel's coordinates means: the card
+    /// the point is over, or where between and past the cards it sits, in card steps from the
+    /// selection. The result stays inside the Slot, so a drag to the bottom of the column reaches
+    /// the last Shot even though the stack draws only three each side (spec 24, story 96).
+    func dropIndex(at point: CGPoint, selected: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let step = frame(at: 1).midY - frame(at: 0).midY
+        guard step > 0 else { return selected }
+        let distance = Int(((point.y - centre.y) / step).rounded())
+        let bounded = min(max(distance, -selected), max(count - 1 - selected, 0))
+        return min(max(selected + bounded, 0), count - 1)
     }
 }
 

@@ -1,6 +1,7 @@
 import AppKit
 import SlotsKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The palette's panel: the Slot chips across the top, the viewed Slot's Shots in a flat
 /// narrowing stack on the left, the large view of the selected Shot with its Comment under it,
@@ -48,6 +49,13 @@ struct PaletteView: View {
             height: palette.panelSize.height,
             alignment: .topLeading
         )
+        // A chip's drag carries the Slot's files, one item per Shot (spec 24, stories 110, 121).
+        .dragContainer(for: SlotDragFile.self) { slotNumbers in
+            slotNumbers.first.map(palette.slotDragFiles) ?? []
+        }
+        // The panel's own drops: a Shot dragged inside it reorders or moves, and another app's
+        // drag is not taken for the panel's own (spec 24, stories 96–97).
+        .onDrop(of: [.png, .fileURL], delegate: PaletteDropTarget(palette: palette))
     }
 
     // MARK: - The glass
@@ -105,6 +113,9 @@ struct PaletteView: View {
             } else {
                 Button { palette.viewSlot(slot) } label: { chipBody(slot) }
                     .buttonStyle(.plain)
+                    // A chip dragged out of Slots carries its Slot's files; an empty Slot has
+                    // none, so its chip never starts a drag (spec 24, stories 113, 121).
+                    .draggable(containerItemID: slot)
             }
         }
         .contextMenu { slotMenu(slot) }
@@ -115,6 +126,10 @@ struct PaletteView: View {
     /// (spec 24, story 99).
     private func chipBody(_ slot: Int) -> some View {
         let isCurrent = slot == palette.currentSlot
+        let isDropTarget = palette.dropTarget == .chip(slot)
+        let fill = isDropTarget
+            ? Color.accentColor.opacity(0.35)
+            : isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05)
         return HStack(spacing: 5) {
             Text("\(slot)")
                 .font(.system(size: 11, weight: .semibold))
@@ -132,7 +147,7 @@ struct PaletteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isCurrent ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+                .fill(fill)
         }
         .contentShape(Rectangle())
     }
@@ -217,6 +232,9 @@ struct PaletteView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { palette.selectCard(at: distance) }
+            // A card dragged within the stack reorders it; dragged out of Slots it is the Shot's
+            // PNG (spec 24, stories 96, 121).
+            .onDrag { id.map(palette.dragOut) ?? NSItemProvider() }
             .contextMenu { if let id { shotMenu(id) } }
             .help(distance == 0 ? "Selected Shot" : "Select this Shot")
             .position(x: frame.midX, y: frame.midY)
@@ -257,6 +275,9 @@ struct PaletteView: View {
                 .clipShape(
                     RoundedRectangle(cornerRadius: PaletteLayout.cardCornerRadius, style: .continuous)
                 )
+                // The large view is the Shot too: dragged onto a chip it moves, dragged out of
+                // Slots it is Copy's PNG (spec 24, stories 97, 121).
+                .onDrag { palette.selectedShot.map(palette.dragOut) ?? NSItemProvider() }
                 .contextMenu { if let id = palette.selectedShot { shotMenu(id) } }
                 .position(x: frame.midX, y: frame.midY)
         } else {
@@ -421,6 +442,32 @@ struct PaletteView: View {
         return PaletteCommentField(palette: palette)
             .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)
+    }
+}
+
+/// The panel's own drop target: while one of its Shots is being dragged, the panel reads where
+/// the drag is — a Slot's chip, or a place in the stack — and lands it there. Another app's drag
+/// is not the panel's own, so it is refused (spec 24, stories 96–97, 121).
+private struct PaletteDropTarget: DropDelegate {
+    let palette: Palette
+
+    func validateDrop(info: DropInfo) -> Bool { palette.isDraggingShot }
+
+    func dropEntered(info: DropInfo) {
+        palette.setDropTarget(palette.dropTarget(at: info.location))
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        palette.setDropTarget(palette.dropTarget(at: info.location))
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        palette.setDropTarget(nil)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        palette.drop(at: info.location)
     }
 }
 

@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Observation
 import SlotsKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The palette: the glass panel that browses the Slots' Shots and shows one large enough to
 /// check before it is copied (spec 24, Palette).
@@ -63,6 +64,11 @@ final class Palette {
     private(set) var renameDraft = ""
     /// The Slot whose Clear Slot confirmation is up (spec 24, story 100).
     private(set) var clearingSlot: Int?
+    /// The Shot a drag started in the panel is carrying, and the place a drag hanging over the
+    /// panel would land on. A drag the panel started is a Shot it already knows, so its own drops
+    /// need no pasteboard type of its own (spec 24, stories 96–97, 121).
+    private(set) var draggingShot: Shot.ID?
+    private(set) var dropTarget: PaletteDropSpot?
     /// What `↩` hands the editor.
     var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
 
@@ -96,6 +102,9 @@ final class Palette {
     private var loadGeneration = 0
     /// Which watch for Shots filed while the panel is open is the current one.
     private var shotsGeneration = 0
+    /// The files one chip's drag has rendered, made once for the drag and shared by every file it
+    /// carries: a drop that reads all of them must not render the Slot once per file.
+    private var slotCopies: [Int: Task<[URL], any Error>] = [:]
 
     init(store: Store, stage: Stage, hotkeys: Hotkeys = .shared) {
         self.store = store
@@ -270,6 +279,7 @@ final class Palette {
         isOpen = false
         stopPolling()
         stopMonitors()
+        endDrag()
         takesMouse = false
         selected = nil
         hovered = nil
@@ -687,6 +697,126 @@ final class Palette {
         isShowingKeyHints.toggle()
     }
 
+    // MARK: - Dragging
+
+    /// Whether a drag in flight is one of the panel's own, which is the only kind its drops take.
+    var isDraggingShot: Bool { draggingShot != nil }
+
+    /// A Shot dragged out of Slots: the PNG Copy gives it, with its Comment band, as a file URL and
+    /// as a PNG, which is the pair Copy puts on the pasteboard (spec 24, stories 106, 119, 121).
+    ///
+    /// Nothing is rendered here: each representation reads the file when a drop asks for one, so a
+    /// drag that ends inside the panel writes nothing at all (spec 24, Drag-out).
+    func dragOut(_ id: Shot.ID) -> NSItemProvider {
+        draggingShot = id
+        writeComment()
+        let provider = NSItemProvider()
+        for type in [UTType.png, UTType.fileURL] {
+            provider.registerFileRepresentation(
+                forTypeIdentifier: type.identifier,
+                fileOptions: [],
+                visibility: .all
+            ) { [weak self] completion in
+                guard let self else {
+                    completion(nil, false, PaletteDragError.noFile)
+                    return nil
+                }
+                Task { @MainActor in
+                    do {
+                        guard let file = try await self.store.copyFiles(for: id).first else {
+                            completion(nil, false, PaletteDragError.noFile)
+                            return
+                        }
+                        completion(file, false, nil)
+                    } catch {
+                        completion(nil, false, error)
+                    }
+                }
+                return nil
+            }
+        }
+        return provider
+    }
+
+    /// A Slot's chip dragged out of Slots: one file per Shot, in Slot order, exactly what Copy Slot
+    /// gives, and nothing at all from an empty Slot, whose chip never starts a drag
+    /// (spec 24, stories 110, 113, 121).
+    ///
+    /// The files are rendered when a drop reads one of them, once for the whole drag.
+    func slotDragFiles(_ slot: Int) -> [SlotDragFile] {
+        guard store.library.slots.indices.contains(slot - 1) else { return [] }
+        writeComment()
+        let ordered = store.library.slots[slot - 1].shots
+        // A new drag renders the Slot anew, whatever the last one left behind.
+        slotCopies = [:]
+        return ordered.indices.map { index in
+            SlotDragFile(id: index + 1, slot: slot) { [weak self] in
+                guard let self else { throw PaletteDragError.noFile }
+                return try await self.slotFile(slot, position: index + 1)
+            }
+        }
+    }
+
+    /// The file Copy Slot renders for one Shot of the Slot, made once for the whole drag.
+    private func slotFile(_ slot: Int, position: Int) async throws -> URL {
+        let files = try await slotCopy(slot).value
+        guard files.indices.contains(position - 1) else { throw PaletteDragError.noFile }
+        return files[position - 1]
+    }
+
+    private func slotCopy(_ slot: Int) -> Task<[URL], any Error> {
+        if let copy = slotCopies[slot] { return copy }
+        let copy = Task { try await store.copyFiles(forSlot: slot) }
+        slotCopies[slot] = copy
+        return copy
+    }
+
+    /// What a drag hanging over `point` in the panel's coordinates would land on, while one of the
+    /// panel's own Shots is being dragged (spec 24, stories 96–97).
+    func dropTarget(at point: CGPoint) -> PaletteDropSpot? {
+        guard draggingShot != nil else { return nil }
+        return PaletteLayout.dropSpot(
+            at: point,
+            stack: stack,
+            selected: selectedIndex,
+            count: shots.count,
+            showingBanner: hasHotkeyConflict
+        )
+    }
+
+    /// The chip under a drag draws as its target, and stops when the drag leaves it.
+    func setDropTarget(_ spot: PaletteDropSpot?) {
+        guard spot != dropTarget else { return }
+        dropTarget = spot
+    }
+
+    /// The drag landed inside the panel: the Shot reorders in the stack, or moves to the chip it
+    /// was dropped on, which does nothing when that is the Slot it already lives in
+    /// (spec 24, stories 96–97). No file is read, either way.
+    func drop(at point: CGPoint) -> Bool {
+        guard let id = draggingShot, let target = dropTarget(at: point) else { return false }
+        endDrag()
+        switch target {
+        case .chip(let slot): moveShot(id, to: slot)
+        case .stack(let index): reorderShot(id, to: index)
+        }
+        return true
+    }
+
+    /// A dragged Shot lands at `index` in its Slot and is chosen there, so the stack and the large
+    /// view stay on what was dragged (spec 24, story 96).
+    private func reorderShot(_ id: Shot.ID, to index: Int) {
+        guard let from = shots.firstIndex(of: id) else { return }
+        select(at: from)
+        Task { await store.reorderShot(id, to: index) }
+    }
+
+    /// The drag is over, landed or not: nothing is being carried and no chip is its target.
+    private func endDrag() {
+        draggingShot = nil
+        dropTarget = nil
+    }
+
     // MARK: - The Comment
 
     /// `Tab`, and a click in the field: the Comment takes the keys, and the panel's single-key
@@ -767,6 +897,9 @@ final class Palette {
     /// pointer is over.
     private func tick() {
         guard isOpen, let screen else { return }
+        // A drag the panel started ends with the button, whichever way it ends: the Shot it carried
+        // is no longer being dragged, and no chip is its target any more.
+        if draggingShot != nil, NSEvent.pressedMouseButtons & 1 == 0 { endDrag() }
         let point = Self.stagePoint(NSEvent.mouseLocation, on: screen)
         let isInside = panelFrame.contains(point)
         if isInside != takesMouse {
