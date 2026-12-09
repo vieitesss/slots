@@ -324,6 +324,11 @@ public final class Store {
         try commit(next)
         deleted[id] = nil
         shots[id] = record.shot
+        // The Shot is back, so its `shot.json` has to reach the disk again: a write that ran
+        // while it sat in the undo record found nothing to write.
+        writes[id] = Task { [weak self] in
+            await self?.scheduleShotWrite(id)
+        }
     }
 
     /// Finalises one delete: the undo is gone, so the folder goes too.
