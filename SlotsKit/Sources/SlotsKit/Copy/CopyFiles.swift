@@ -22,6 +22,20 @@ struct CopyFiles: Sendable {
         return folder
     }
 
+    /// Writes one copy's PNGs into a folder of their own, sweeping old folders first.
+    ///
+    /// Plain file work, so the Store runs it off the main actor: a large Slot's copy never
+    /// blocks the editor (spec story 122).
+    func write(_ files: [(name: String, png: Data)], keeping kept: Set<URL>) throws -> [URL] {
+        try removeOldFolders(keeping: kept)
+        let folder = try makeFolder()
+        return try files.map { file in
+            let url = folder.appending(path: file.name)
+            try file.png.write(to: url, options: .atomic)
+            return url
+        }
+    }
+
     /// Deletes every copy folder older than `lifetime`, except the ones the clipboard holds.
     func removeOldFolders(keeping kept: Set<URL>) throws {
         let manager = FileManager.default
