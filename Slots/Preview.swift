@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Where a Shot came from: the screen it was captured on and the rect it covered, in
-/// AppKit's screen space. A later item flies the Shot from here into the card.
+/// AppKit's screen space. The card flies the Shot from here into its corner.
 struct PreviewOrigin {
     let screen: NSScreen
     let rect: NSRect
@@ -32,14 +32,43 @@ final class Preview {
     /// The longest side of the image the card draws.
     private static let thumbnailPixels = 1000
 
+    /// What the card is doing, which decides the flight it is on (spec 24, Motion).
+    enum Phase: Equatable {
+        /// On its way from where the Shot was captured to the Preview corner.
+        case arriving
+        /// Resting in the corner, its countdown running.
+        case resting
+        /// On its way into the Menu bar icon: the Store has the Shot already.
+        case filing
+        /// Dropping away: the Shot is gone.
+        case discarding
+    }
+
     /// The Shot the card shows, while it shows one.
     private(set) var shot: Shot.ID?
-    /// The screen and rect the Shot came from, for the flight a later item adds.
+    /// The screen and rect the Shot came from, which is where its flight starts.
     private(set) var origin: PreviewOrigin?
     private(set) var image: CGImage?
     /// What is left of the countdown, from 1 down to 0.
     private(set) var progress = 1.0
     private(set) var isHovering = false
+
+    private(set) var phase = Phase.resting
+    /// How far the card's flight has got, from 0 where it starts to 1 where it lands.
+    /// `Morph` blends the card's position, size, and corner radius from this one value.
+    private(set) var morph: CGFloat = 1
+    /// How solid each surface of the card is: the glass fades in around the arriving Shot,
+    /// and the glass, the Shot, and the panes fade out before the card leaves.
+    private(set) var glassOpacity: CGFloat = 1
+    private(set) var shotOpacity: CGFloat = 1
+    private(set) var panesOpacity: CGFloat = 1
+
+    /// The Menu bar icon's frame in AppKit's screen space, which is where a filed Shot
+    /// flies. The AppDelegate's status item is the icon.
+    var iconFrame: (() -> NSRect?)?
+    /// Runs when a filed Shot is on its way to the icon, so the icon can show the tray
+    /// glyph while it lands.
+    var onFiling: (() -> Void)?
 
     /// Runs when the Shot's image is clicked: the editor lands here with app-editor.
     /// Until then a click only stops the countdown.
@@ -57,6 +86,8 @@ final class Preview {
     private var isCopying = false
     private var remaining = Preview.duration
     private var lastTick = Date.now
+    /// Which flight is the newest: a flight only lands if none has replaced it.
+    private var flight = 0
     /// The file a drag-out hands to another app. Written with the card, because a drag
     /// has to produce its file the moment it starts.
     private var dragFile: URL?
@@ -92,10 +123,17 @@ final class Preview {
         self.origin = origin
         remaining = Self.duration
         lastTick = .now
+        // The card is drawn where the Shot was captured, then flies to the corner.
+        phase = .arriving
+        morph = 0
+        glassOpacity = 0
+        shotOpacity = 1
+        panesOpacity = 0
         stage.present(on: origin.screen) { [weak self] screen in
             guard let self else { return AnyView(EmptyView()) }
             return AnyView(PreviewCard(preview: self, screen: screen))
         }
+        arrive()
         load(shot)
         startTimer()
     }
@@ -121,6 +159,101 @@ final class Preview {
                 guard self.shot == shot else { return }
                 report(error, doing: "prepare the captured Shot")
             }
+        }
+    }
+
+    // MARK: - Motion
+
+    /// Capture to Preview (spec 24): the glass fades in around the Shot over 0.12 s, and
+    /// the Shot and the glass fly from the captured rect to the corner on one spring.
+    private func arrive() {
+        let flight = beginFlight(.arriving)
+        Task { @MainActor in
+            guard flight == self.flight else { return }
+            withAnimation(.easeOut(duration: 0.12)) { self.glassOpacity = 1 }
+            // The panes arrive with the card rather than ahead of it.
+            withAnimation(.easeOut(duration: 0.2).delay(0.35)) { self.panesOpacity = 1 }
+            withAnimation(
+                .spring(response: 0.46, dampingFraction: 0.86),
+                completionCriteria: .logicallyComplete
+            ) {
+                self.morph = 1
+            } completion: {
+                self.landed(flight, in: .resting)
+            }
+        }
+    }
+
+    /// Preview into the Menu bar icon (spec 24: File). The panes go at once, and the Shot
+    /// and the glass shrink into the icon and fade over the second half of the flight.
+    private func flyToIcon() {
+        let flight = beginFlight(.filing)
+        onFiling?()
+        Task { @MainActor in
+            guard flight == self.flight else { return }
+            withAnimation(.easeOut(duration: 0.1)) { self.panesOpacity = 0 }
+            withAnimation(.easeOut(duration: 0.21).delay(0.21)) {
+                self.glassOpacity = 0
+                self.shotOpacity = 0
+            }
+            withAnimation(
+                .spring(response: 0.42, dampingFraction: 0.92),
+                completionCriteria: .logicallyComplete
+            ) {
+                self.morph = 1
+            } completion: {
+                self.landed(flight, in: .gone)
+            }
+        }
+    }
+
+    /// Discard (spec 24): the Shot drops, shrinks, and fades out, and the glass shrinks
+    /// alongside it.
+    private func flyAway() {
+        let flight = beginFlight(.discarding)
+        Task { @MainActor in
+            guard flight == self.flight else { return }
+            withAnimation(.easeIn(duration: 0.22)) {
+                self.glassOpacity = 0
+                self.shotOpacity = 0
+                self.panesOpacity = 0
+            }
+            withAnimation(.easeIn(duration: 0.22), completionCriteria: .logicallyComplete) {
+                self.morph = 1
+            } completion: {
+                self.landed(flight, in: .gone)
+            }
+        }
+    }
+
+    /// What a flight lands in: the card resting in the corner, or the stage emptied.
+    private enum Landing {
+        case resting
+        case gone
+    }
+
+    /// Puts the card at the start of a flight and hands back that flight's number.
+    ///
+    /// The start is drawn before the flight animates: `morph` is reset here, in the turn
+    /// of the action, and only animated in the turn after. Set together, SwiftUI merges
+    /// the two and the card flies from wherever it last was.
+    private func beginFlight(_ phase: Phase) -> Int {
+        stopAnswering()
+        self.phase = phase
+        morph = 0
+        flight += 1
+        return flight
+    }
+
+    /// Ends a flight, unless a newer one has replaced it: a card emptied underneath a
+    /// flight must not be emptied again when that flight's animation catches up.
+    private func landed(_ flight: Int, in landing: Landing) {
+        guard flight == self.flight else { return }
+        switch landing {
+        case .resting:
+            phase = .resting
+        case .gone:
+            dismiss()
         }
     }
 
@@ -172,7 +305,9 @@ final class Preview {
     /// Hovering the card pauses the countdown, and it is also what lets the card take
     /// the mouse and the keys: everywhere else the click reaches the app underneath.
     private func pollPointer() {
-        guard let origin else { return }
+        // A card in flight takes no mouse: it is not something to click while it moves,
+        // and the app underneath keeps its own clicks until it lands.
+        guard phase == .resting, let origin else { return }
         let hovering = Self.frame(on: origin.screen).contains(NSEvent.mouseLocation)
         guard hovering != isHovering else { return }
         if hovering {
@@ -194,6 +329,15 @@ final class Preview {
         hotkeys.unregister()
     }
 
+    /// The card stops answering: its countdown pauses, and its keys and the mouse go home.
+    /// The stage keeps drawing it until its flight lands.
+    private func stopAnswering() {
+        pauseClock()
+        hotkeys.unregister()
+        isHovering = false
+        stage.takeMouse(false, on: origin?.screen)
+    }
+
     private func stopClock() {
         pauseClock()
         hotkeys.unregister()
@@ -211,15 +355,21 @@ final class Preview {
 
     // MARK: - Actions
 
+    /// Whether the card is on its way out: the Store already has the Shot's fate, so no
+    /// action of the card runs a second time.
+    private var isLeaving: Bool { phase == .filing || phase == .discarding }
+
     /// Hover + `⌘S`, and the end of the countdown: the Shot goes into the Current Slot.
     func fileNow() {
         file(into: nil)
     }
 
     /// Hover + `1`-`5`, the card's Slot strip, and file-now. The Slot becomes current.
+    ///
+    /// The Store files at the action, not when the flight lands: a crash mid-flight
+    /// loses nothing.
     func file(into slot: Int?) {
-        guard let shot else { return }
-        dismiss()
+        guard let shot, !isLeaving else { return }
         do {
             if let slot {
                 try store.filePendingShot(into: slot)
@@ -229,12 +379,27 @@ final class Preview {
         } catch {
             report(error, doing: "file Shot \(shot.uuidString)")
         }
+        flyToIcon()
+    }
+
+    /// A capture replaces the card: the Shot it shows is filed at once, with no flight,
+    /// so the capture starts over an empty stage (spec 24, story 25).
+    func fileAtOnce() {
+        guard let shot else { return }
+        if !isLeaving {
+            do {
+                try store.filePendingShot()
+            } catch {
+                report(error, doing: "file Shot \(shot.uuidString)")
+            }
+        }
+        dismiss()
     }
 
     /// Hover + `⌘C`, and the card's Copy button: copied so it can be pasted at once,
     /// and filed so it is still kept.
     func copyAndFile() {
-        guard let shot, !isCopying else { return }
+        guard let shot, !isCopying, !isLeaving else { return }
         // The countdown holds while the copy runs, so nothing files the Shot twice.
         isCopying = true
         pauseClock()
@@ -244,7 +409,7 @@ final class Preview {
             } catch {
                 report(error, doing: "copy Shot \(shot.uuidString)")
                 isCopying = false
-                guard self.shot == shot else { return }
+                guard self.shot == shot, !self.isLeaving else { return }
                 // The copy failed, so the card stays the Shot's and its countdown runs on.
                 lastTick = .now
                 startTimer()
@@ -258,19 +423,19 @@ final class Preview {
 
     /// The card's `✕`: the one thing that loses a Shot.
     func discard() {
-        guard let shot else { return }
-        dismiss()
+        guard let shot, !isLeaving else { return }
         do {
             try store.discardPendingShot()
         } catch {
             report(error, doing: "discard Shot \(shot.uuidString)")
         }
+        flyAway()
     }
 
     /// A click on the image: the countdown stops for good and the editor opens. The
     /// Shot stays pending until the editor files it.
     func openEditor() {
-        guard let shot else { return }
+        guard let shot, !isLeaving else { return }
         dismiss()
         onOpenEditor?(shot)
     }
@@ -306,15 +471,23 @@ final class Preview {
 
     // MARK: - Ending
 
-    /// Empties the card and stops its clock and keys. What the Store holds is the
-    /// caller's business: filing, copying, discarding, or leaving it pending.
+    /// Empties the card at once and stops its clock and keys, cancelling whatever flight
+    /// was running. What the Store holds is the caller's business: filing, copying,
+    /// discarding, or leaving it pending.
     private func dismiss() {
+        // A flight still on its way must not land on the card that follows it.
+        flight += 1
         stopClock()
         isCopying = false
         shot = nil
         origin = nil
         image = nil
         dragFile = nil
+        phase = .resting
+        morph = 1
+        glassOpacity = 1
+        shotOpacity = 1
+        panesOpacity = 1
         stage.clear()
     }
 
