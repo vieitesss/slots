@@ -39,6 +39,12 @@ enum SystemSettings {
     private static let appearDelay: Duration = .milliseconds(400)
     /// The one repeat the window move is given, once the window has settled.
     private static let settleDelay: Duration = .milliseconds(400)
+    /// How long the old process is given to exit before the reopen is dropped.
+    ///
+    /// macOS defers a quit — an auth prompt, a sheet — and then the quit never finishes
+    /// on its own. Past this the reopen is abandoned: a deferred quit has already left
+    /// the window the user was sent to on screen.
+    private static let quitTimeout: Duration = .seconds(3)
 
     /// The one bring-forward in flight. A new Allow… cancels it, so two flows never
     /// quit and reopen System Settings over each other.
@@ -47,8 +53,18 @@ enum SystemSettings {
     /// Opens `pane` and brings its window to the front. Every Allow… takes this path.
     static func open(_ pane: Pane) {
         NSWorkspace.shared.open(pane.url)
-        bringForward?.cancel()
+        cancelBringForward()
         bringForward = Task { await bringToFront(pane) }
+    }
+
+    /// Stops the one bring-forward in flight and drops its reopen.
+    ///
+    /// Without this a quit that macOS deferred keeps a wait alive, and the moment the
+    /// user quits System Settings by hand Slots answers by reopening it. `GrantFlow`
+    /// calls this when the bar closes and when the grant lands.
+    static func cancelBringForward() {
+        bringForward?.cancel()
+        bringForward = nil
     }
 
     /// Whether System Settings is running, which is what keeps the grant bar up: the
@@ -94,8 +110,11 @@ enum SystemSettings {
             // No Accessibility, so the window cannot be moved into view: quit it and
             // reopen the pane, which puts it in front at its last saved frame.
             running()?.terminate()
-            try? await Task.sleep(for: settleDelay)
-            guard !Task.isCancelled else { return }
+            // The reopen waits for the old process to be gone. `open` for an app that is
+            // still quitting is refused, and a refused reopen leaves the user with no
+            // System Settings at all — the window they were sent to never appears. A
+            // quit that is still deferred a few seconds later is left alone instead.
+            guard await waitUntilQuit() else { return }
             NSWorkspace.shared.open(pane.url)
             return
         }
@@ -135,6 +154,26 @@ enum SystemSettings {
 
     private static func running() -> NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    }
+
+    /// How often the reopen looks for the old process.
+    private static let exitPoll: Duration = .milliseconds(25)
+
+    /// Waits until System Settings has exited, and says whether it did — and whether
+    /// anyone still wants the reopen.
+    ///
+    /// A quit it defers is not a problem: while the process is up its window is on
+    /// screen, which is what the user came for, and reopening underneath a quit that has
+    /// been agreed to but not finished would leave nothing behind. So the wait is bounded
+    /// and cancelled from outside rather than held: a wait that outlived the grant bar
+    /// would reopen System Settings the moment the user quit it by hand.
+    private static func waitUntilQuit() async -> Bool {
+        let deadline = ContinuousClock.now + quitTimeout
+        while running() != nil {
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: exitPoll)
+        }
+        return !Task.isCancelled
     }
 
     /// The window System Settings shows the pane in: its main window, and the first one

@@ -135,6 +135,8 @@ final class GrantFlow {
 
     /// The `×`, and the end of a granted bar.
     func close() {
+        // Nothing the bar set in motion may reopen System Settings after it is gone.
+        SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil
         panel?.orderOut(nil)
@@ -281,6 +283,9 @@ final class GrantFlow {
     private func granted() {
         guard state != .granted else { return }
         state = .granted
+        // The permission is on, so no reopen is owed any more: the user may quit System
+        // Settings whenever they like.
+        SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil
         onGranted?()
