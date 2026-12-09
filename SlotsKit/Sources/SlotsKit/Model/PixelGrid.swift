@@ -9,6 +9,6 @@ public enum PixelGrid {
     /// pixel it falls in on a screen whose backing scale is `scale`. A point on a boundary belongs
     /// to the pixel it opens.
     public static func centre(of point: CGFloat, scale: CGFloat) -> CGFloat {
-        ((point * scale - 0.5).rounded() + 0.5) / scale
+        (floor(point * scale) + 0.5) / scale
     }
 }
