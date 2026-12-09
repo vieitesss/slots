@@ -245,10 +245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The palette arrives with app-palette. A press while the editor is open acts as Done
         // first, as the Capture Hotkey does (spec 24, story 45).
         finishEditor()
-        // The palette needs the stage, and a Re-capture may be holding it: the session ends that
-        // flow itself, so the cursor comes back and the next trigger captures. The Capture
-        // Hotkey needs nothing here, because `start()` ends a running capture as its toggle.
-        captureSession?.cancelRecapture()
+        // Nothing presents here yet, so the press ends any capture flow the way Esc would: a
+        // running capture comes back to the cursor, and a permission reading still in flight is
+        // dropped instead of drawing over what follows (issue #25).
+        captureSession?.cancel()
     }
 
     /// Opens the editor for one Shot. The editor owns itself until it ends.

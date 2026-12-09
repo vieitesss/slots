@@ -20,6 +20,9 @@ final class WelcomeCollapse {
     private static let fadeDuration: Double = 0.21
 
     private let stage: Stage
+    /// The flight's claim on the stage. Another surface taking the stage ends the flight
+    /// where it is: the card closes and the stage is left to its new owner.
+    private let owner = Stage.Owner()
     private let card: NSWindow
     /// The card as it looked on its last frame.
     let image: NSImage
@@ -29,12 +32,15 @@ final class WelcomeCollapse {
     var progress: CGFloat = 0
     /// The card, gone by the time it lands.
     var opacity: CGFloat = 1
+    /// Whether the flight is over: it landed, or another surface took the stage.
+    private var isOver = false
 
     private init(card: NSWindow, image: NSImage, flight: MorphFlight, stage: Stage) {
         self.card = card
         self.image = image
         self.flight = flight
         self.stage = stage
+        owner.onEvicted = { [weak self] in self?.land() }
     }
 
     /// Flies `card` into `icon`, then closes it. A card with no icon to land in, or one
@@ -61,7 +67,7 @@ final class WelcomeCollapse {
         )
         // The window goes first, so only one card is ever on screen.
         card.orderOut(nil)
-        stage.present(on: screen) { _ in
+        stage.present(collapse.owner, on: screen) { _ in
             AnyView(WelcomeFlightCard(collapse: collapse))
         }
         // The flight starts in the turn after the card arrives on the Stage: set together,
@@ -82,9 +88,13 @@ final class WelcomeCollapse {
         }
     }
 
-    /// What landing is: the Stage empties, and the card that flew closes.
+    /// What landing is: the Stage empties, and the card that flew closes. A flight another
+    /// surface replaced lands where it is — its clear is a replaced owner's, so the new
+    /// surface stays — and the card closes once.
     func land() {
-        stage.clear()
+        guard !isOver else { return }
+        isOver = true
+        stage.clear(owner)
         card.close()
     }
 

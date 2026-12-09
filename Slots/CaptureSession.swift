@@ -33,12 +33,18 @@ final class CaptureSession {
     private let store: Store
     private let stage: Stage
     private let permissions: Permissions
+    /// The session's claim on the stage, for as long as a flow holds it. Another surface
+    /// taking the stage ends the flow the way a cancel does.
+    private let owner = Stage.Owner()
     private var highlightedID: CGWindowID?
     private var keyDisplay: CGDirectDisplayID?
     /// Whether the stage is showing the missing-Screen-Recording panel, and the
     /// display it is centred on.
     private var isMissingScreenRecording = false
     private var missingDisplay: CGDirectDisplayID?
+    /// Which permission reading still matters: one that returns after its flow ended is
+    /// dropped instead of drawing over the surface that replaced it.
+    private var permissionReads = 0
 
     /// A press that moves less than this is a click, and a click takes a window.
     private static let clickDistance: CGFloat = 3
@@ -48,6 +54,7 @@ final class CaptureSession {
         self.store = store
         self.stage = stage
         self.permissions = permissions
+        owner.onEvicted = { [weak self] in self?.cancel() }
     }
 
     /// The Capture item, and later the Capture Hotkey: a trigger during a capture
@@ -74,8 +81,13 @@ final class CaptureSession {
         guard permissions.screenRecording else {
             // The reading is a moment old at worst, but a permission granted since it
             // was taken must not be refused: read it again before saying no.
+            permissionReads += 1
+            let reading = permissionReads
             Task {
                 await permissions.refresh()
+                // A trigger, or a surface that took the stage, ended this flow while the
+                // reading ran: its answer belongs to nobody (issue #25).
+                guard reading == permissionReads else { return }
                 // A capture, or the panel, may have started while the reading ran.
                 guard !isCapturing, !isMissingScreenRecording else { return }
                 if permissions.screenRecording {
@@ -92,11 +104,17 @@ final class CaptureSession {
         beginCapture()
     }
 
+    /// A permission reading still in flight belongs to a flow that is over: it must not
+    /// present over the surface that replaced it.
+    private func dropPermissionRead() {
+        permissionReads += 1
+    }
+
     /// Draws the capture surface and takes the pointer, keys, and cursor for it.
     private func beginCapture() {
         isCapturing = true
         pointer = NSEvent.mouseLocation
-        stage.present(keyHandler: { [weak self] event in
+        stage.present(owner, keyHandler: { [weak self] event in
             self?.handleKey(event) ?? false
         }, content: { [weak self] screen in
             guard let self else { return AnyView(EmptyView()) }
@@ -127,25 +145,16 @@ final class CaptureSession {
         result?(captured)
     }
 
-    /// Esc, and a second trigger while capturing.
+    /// Esc, a second trigger while capturing, and any owner that needs the stage: the whole
+    /// flow ends the way a cancel does, including a permission reading still in flight and
+    /// the missing-Screen-Recording panel.
     func cancel() {
-        end()
-        finishRecapture(nil)
-    }
-
-    /// Ends a Re-capture that has not answered yet — running, at its missing-Screen-Recording
-    /// panel, or still waiting on the permission reading — through the same paths a cancel takes,
-    /// so the cursor comes back and the flow resets. A Hotkey that ends the editor without
-    /// starting a capture calls this first.
-    func cancelRecapture() {
-        guard recapture != nil else { return }
+        dropPermissionRead()
         if isMissingScreenRecording {
             dismissMissingScreenRecording()
-        } else if isCapturing {
-            cancel()
-        } else {
-            finishRecapture(nil)
         }
+        end()
+        finishRecapture(nil)
     }
 
     // MARK: - Missing Screen Recording
@@ -157,7 +166,7 @@ final class CaptureSession {
         let screen = screen(containing: NSEvent.mouseLocation)
         isMissingScreenRecording = true
         missingDisplay = screen?.displayID
-        stage.present(keyHandler: { [weak self] event in
+        stage.present(owner, keyHandler: { [weak self] event in
             self?.handleMissingKey(event) ?? false
         }, content: { [weak self] contentScreen in
             guard let self else { return AnyView(EmptyView()) }
@@ -176,7 +185,7 @@ final class CaptureSession {
         guard isMissingScreenRecording else { return }
         isMissingScreenRecording = false
         missingDisplay = nil
-        stage.clear()
+        stage.clear(owner)
         // A Re-capture that stops at the panel took nothing either.
         finishRecapture(nil)
     }
@@ -369,7 +378,7 @@ final class CaptureSession {
     private func end() {
         guard isCapturing else { return }
         isCapturing = false
-        stage.clear()
+        stage.clear(owner)
         Cursor.show()
         pointer = nil
         dragOrigin = nil
