@@ -1,10 +1,9 @@
-import SlotsKit
 
 /// A key the palette answers to (spec 24, Palette, keys).
 ///
 /// It is what the palette's panel makes of one key press, with no AppKit in it, so which key
 /// does what can be read and checked on its own.
-enum PaletteKey: Equatable {
+public enum PaletteKey: Equatable, Sendable {
     /// `1`–`5`.
     case slot(Int)
     /// `↑`.
@@ -38,7 +37,7 @@ enum PaletteKey: Equatable {
 }
 
 /// What one key press does.
-enum PaletteAction: Equatable {
+public enum PaletteAction: Equatable, Sendable {
     case viewSlot(Int)
     /// Moves the selection towards the start or the end of the Slot, and stops at the ends.
     case select(Int)
@@ -73,22 +72,38 @@ enum PaletteAction: Equatable {
 
 /// What the palette's keys turn on: whether the Comment is being typed in or a Slot renamed,
 /// whether Clear Slot is waiting for its answer, and what the viewed Slot holds.
-struct PaletteKeyState: Equatable {
-    var isCommentFocused = false
+public struct PaletteKeyState: Equatable, Sendable {
+    public var isCommentFocused = false
     /// A chip holds the rename field, so the panel's single keys are off (spec 24, story 99).
-    var isRenaming = false
+    public var isRenaming = false
     /// The Clear Slot confirmation is up, so nothing else answers (spec 24, story 100).
-    var isConfirmingClear = false
-    var hasShot = false
-    var canCopySlot = false
+    public var isConfirmingClear = false
+    public var hasShot = false
+    public var canCopySlot = false
     /// Whether a deleted Shot is still waiting in the toast, so `⌘Z` has something to bring back.
-    var canUndoDelete = false
+    public var canUndoDelete = false
+
+    public init(
+        isCommentFocused: Bool = false,
+        isRenaming: Bool = false,
+        isConfirmingClear: Bool = false,
+        hasShot: Bool = false,
+        canCopySlot: Bool = false,
+        canUndoDelete: Bool = false
+    ) {
+        self.isCommentFocused = isCommentFocused
+        self.isRenaming = isRenaming
+        self.isConfirmingClear = isConfirmingClear
+        self.hasShot = hasShot
+        self.canCopySlot = canCopySlot
+        self.canUndoDelete = canUndoDelete
+    }
 }
 
 /// Which key does what, given focus and the viewed Slot's state (spec 24, stories 91–95 and
 /// 101–104).
-enum PaletteKeyRules {
-    static func action(for key: PaletteKey, in state: PaletteKeyState) -> PaletteAction {
+public enum PaletteKeyRules {
+    public static func action(for key: PaletteKey, in state: PaletteKeyState) -> PaletteAction {
         // A rename is the chip's field's: only the two ways to end it are the palette's, so a
         // digit or a letter is typed into the name instead of running a shortcut.
         if state.isRenaming {
@@ -156,18 +171,18 @@ enum PaletteKeyRules {
 
     /// The Comment field's corner hint: `Tab` while nothing is being typed in it, `⌘↩` while
     /// typing (spec 24, Palette, Comment field).
-    static func commentHint(isCommentFocused: Bool) -> String {
+    public static func commentHint(isCommentFocused: Bool) -> String {
         isCommentFocused ? "⌘↩" : "Tab"
     }
 
     /// One line of the key hints overlay: the keys, and what they do.
-    struct Hint: Equatable {
-        let keys: String
-        let action: String
+    public struct Hint: Equatable, Sendable {
+        public let keys: String
+        public let action: String
     }
 
     /// Every palette key, in the spec's key table's order (spec 24, story 101).
-    static let hints: [Hint] = [
+    public static let hints: [Hint] = [
         Hint(keys: "1–5", action: "View Slot"),
         Hint(keys: "↑↓", action: "Select Shot"),
         Hint(keys: "⌘↑ ⌘↓", action: "Reorder"),

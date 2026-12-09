@@ -1,22 +1,21 @@
 import CoreGraphics
-import SlotsKit
 
 /// One screen as the palette needs it: the whole frame and the part the menu bar and the
 /// Dock leave visible, both in AppKit's screen space.
 ///
 /// It is the palette's own copy of the editor's `EditorScreen`, so this file stays free of
 /// AppKit and its rules can be checked on their own.
-struct PaletteScreen: Equatable {
-    let frame: CGRect
-    let visible: CGRect
+public struct PaletteScreen: Equatable, Sendable {
+    public let frame: CGRect
+    public let visible: CGRect
 
-    init(frame: CGRect, visible: CGRect) {
+    public init(frame: CGRect, visible: CGRect) {
         self.frame = frame
         self.visible = visible
     }
 
     /// How far the visible area starts below the screen's top edge.
-    var topInset: CGFloat { frame.maxY - visible.maxY }
+    public var topInset: CGFloat { frame.maxY - visible.maxY }
 }
 
 /// The palette's measurements (spec 24, Palette): a compact glass panel with the Slot chips
@@ -27,46 +26,46 @@ struct PaletteScreen: Equatable {
 /// every screen and reads the same in the tests. Positions are the panel's own coordinates: its
 /// top-left corner is (0, 0) and y grows down, the way the Preview's card and the editor
 /// measure themselves.
-enum PaletteLayout {
+public enum PaletteLayout {
     /// The panel's size, and the corners and padding of its glass.
     ///
     /// The Height is the panel with no Hotkey-conflict banner; `size(showingBanner:)` adds the
     /// banner's row above the chips (spec 24, story 105).
-    static var size: CGSize { size(showingBanner: false) }
-    static let cornerRadius: CGFloat = 20
-    static let padding: CGFloat = 16
-    static let spacing: CGFloat = 12
+    public static var size: CGSize { size(showingBanner: false) }
+    public static let cornerRadius: CGFloat = 20
+    public static let padding: CGFloat = 16
+    public static let spacing: CGFloat = 12
 
     /// The one-line Hotkey-conflict banner above the chips, and its room.
-    static let bannerHeight: CGFloat = 24
+    public static let bannerHeight: CGFloat = 24
 
     /// The chips row: one chip per Slot, side by side, with the gap between them.
-    static let chipsHeight: CGFloat = 26
-    static let chipSpacing: CGFloat = 8
+    public static let chipsHeight: CGFloat = 26
+    public static let chipSpacing: CGFloat = 8
 
     /// The band the stack and the large view share.
-    static let bodyHeight: CGFloat = 400
+    public static let bodyHeight: CGFloat = 400
 
     /// The footer's room: the Copy and Edit buttons and the key hints.
-    static let footerHeight: CGFloat = 36
+    public static let footerHeight: CGFloat = 36
 
     /// The stack's column on the left, and the large view's on the right.
-    static let stackWidth: CGFloat = 196
-    static let largeWidth: CGFloat = 428
-    static let columnGap: CGFloat = 16
+    public static let stackWidth: CGFloat = 196
+    public static let largeWidth: CGFloat = 428
+    public static let columnGap: CGFloat = 16
 
     /// The selected Shot's card in the stack: the size every card is scaled down from.
-    static let cardSize = CGSize(width: 172, height: 112)
-    static let cardCornerRadius: CGFloat = 8
+    public static let cardSize = CGSize(width: 172, height: 112)
+    public static let cardCornerRadius: CGFloat = 8
 
     /// The large view's image area, and the Comment under it.
-    static let largeImageHeight: CGFloat = 292
-    static let commentHeight: CGFloat = 84
-    static let commentFontSize: CGFloat = 13
+    public static let largeImageHeight: CGFloat = 292
+    public static let commentHeight: CGFloat = 84
+    public static let commentFontSize: CGFloat = 13
 
     /// The panel's size, given whether the Hotkey-conflict banner shows: the banner's row and the
     /// gap under it are the panel's own, so the parts below it keep their places.
-    static func size(showingBanner banner: Bool) -> CGSize {
+    public static func size(showingBanner banner: Bool) -> CGSize {
         CGSize(
             width: 672,
             height: 518 + (banner ? bannerHeight + spacing : 0)
@@ -79,7 +78,7 @@ enum PaletteLayout {
     }
 
     /// The banner's row, above the chips, while another app holds a Hotkey.
-    static var bannerFrame: CGRect {
+    public static var bannerFrame: CGRect {
         CGRect(
             x: padding,
             y: padding,
@@ -89,7 +88,7 @@ enum PaletteLayout {
     }
 
     /// The chips, which take the panel's full width.
-    static func chipsFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func chipsFrame(showingBanner banner: Bool = false) -> CGRect {
         CGRect(
             x: padding,
             y: topEdge(showingBanner: banner),
@@ -99,7 +98,7 @@ enum PaletteLayout {
     }
 
     /// Where one Slot's chip sits, its number from 1.
-    static func chipFrame(_ slotNumber: Int, showingBanner banner: Bool = false) -> CGRect {
+    public static func chipFrame(_ slotNumber: Int, showingBanner banner: Bool = false) -> CGRect {
         let chips = chipsFrame(showingBanner: banner)
         let width = (chips.width - chipSpacing * CGFloat(Library.slotCount - 1))
             / CGFloat(Library.slotCount)
@@ -108,7 +107,7 @@ enum PaletteLayout {
     }
 
     /// The band the stack and the large view share.
-    static func bodyFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func bodyFrame(showingBanner banner: Bool = false) -> CGRect {
         CGRect(
             x: padding,
             y: chipsFrame(showingBanner: banner).maxY + spacing,
@@ -118,20 +117,20 @@ enum PaletteLayout {
     }
 
     /// The stack's column, which is also the part of the screen that scrolls the selection.
-    static func stackFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func stackFrame(showingBanner banner: Bool = false) -> CGRect {
         let body = bodyFrame(showingBanner: banner)
         return CGRect(x: body.minX, y: body.minY, width: stackWidth, height: bodyHeight)
     }
 
     /// Where the selected Shot's card is centred: the middle of the stack's column, which is
     /// where every other card is scaled down from.
-    static func stackCentre(showingBanner banner: Bool = false) -> CGPoint {
+    public static func stackCentre(showingBanner banner: Bool = false) -> CGPoint {
         let stack = stackFrame(showingBanner: banner)
         return CGPoint(x: stack.midX, y: stack.midY)
     }
 
     /// The large view's image area.
-    static func largeImageFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func largeImageFrame(showingBanner banner: Bool = false) -> CGRect {
         CGRect(
             x: stackFrame(showingBanner: banner).maxX + columnGap,
             y: bodyFrame(showingBanner: banner).minY,
@@ -142,7 +141,7 @@ enum PaletteLayout {
 
     /// Where an image of `imageSize` draws when it is fitted whole inside `rect`: the large view's
     /// image, and the rect the editor's handover flies from (spec 24, story 93).
-    static func fitted(_ imageSize: CGSize, in rect: CGRect) -> CGRect {
+    public static func fitted(_ imageSize: CGSize, in rect: CGRect) -> CGRect {
         guard imageSize.width > 0, imageSize.height > 0 else { return rect }
         let scale = min(rect.width / imageSize.width, rect.height / imageSize.height)
         let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
@@ -155,7 +154,7 @@ enum PaletteLayout {
     }
 
     /// The Comment's area under the large view.
-    static func commentFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func commentFrame(showingBanner banner: Bool = false) -> CGRect {
         let large = largeImageFrame(showingBanner: banner)
         return CGRect(
             x: large.minX,
@@ -166,7 +165,7 @@ enum PaletteLayout {
     }
 
     /// The footer row: the Copy and Edit buttons, and the key hints.
-    static func footerFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func footerFrame(showingBanner banner: Bool = false) -> CGRect {
         let body = bodyFrame(showingBanner: banner)
         return CGRect(
             x: body.minX,
@@ -178,7 +177,7 @@ enum PaletteLayout {
 
     /// Where the panel sits on a screen: centred on the part the menu bar and the Dock leave
     /// visible, in the stage's coordinates (the screen's top-left corner is (0, 0), y down).
-    static func panelFrame(on screen: PaletteScreen, showingBanner banner: Bool = false) -> CGRect {
+    public static func panelFrame(on screen: PaletteScreen, showingBanner banner: Bool = false) -> CGRect {
         let size = size(showingBanner: banner)
         return CGRect(
             x: screen.visible.minX - screen.frame.minX
@@ -193,10 +192,10 @@ enum PaletteLayout {
 
     /// The undo toast's width and height: the footer's row, between its buttons and its hints, so
     /// a delete never moves anything and the toast sits where the eye already is.
-    static let toastSize = CGSize(width: 208, height: 28)
+    public static let toastSize = CGSize(width: 208, height: 28)
 
     /// Where the toast sits: centred over the footer, which is the row it shares.
-    static func toastFrame(showingBanner banner: Bool = false) -> CGRect {
+    public static func toastFrame(showingBanner banner: Bool = false) -> CGRect {
         let footer = footerFrame(showingBanner: banner)
         return CGRect(
             x: footer.midX - toastSize.width / 2,
@@ -207,8 +206,8 @@ enum PaletteLayout {
     }
 
     /// The Clear Slot confirmation's card, centred over the panel, over everything it covers.
-    static let confirmationSize = CGSize(width: 320, height: 120)
-    static func confirmationFrame() -> CGRect {
+    public static let confirmationSize = CGSize(width: 320, height: 120)
+    public static func confirmationFrame() -> CGRect {
         let panel = size
         return CGRect(
             x: (panel.width - confirmationSize.width) / 2,
@@ -226,7 +225,7 @@ enum PaletteLayout {
     ///
     /// Every rect and point is in the same space — AppKit's screen space, where the pointer is
     /// read.
-    static func clickCloses(at point: CGPoint, panel: CGRect, icon: CGRect?) -> Bool {
+    public static func clickCloses(at point: CGPoint, panel: CGRect, icon: CGRect?) -> Bool {
         guard !panel.contains(point) else { return false }
         return !(icon?.contains(point) ?? false)
     }
@@ -236,7 +235,7 @@ enum PaletteLayout {
     ///
     /// That is the palette's one screen rule: it opens where the pointer is, which is the
     /// screen under the pointer for the Hotkey and the clicked menu bar's for a click.
-    static func screenIndex(containing point: CGPoint, screens: [CGRect]) -> Int? {
+    public static func screenIndex(containing point: CGPoint, screens: [CGRect]) -> Int? {
         guard !screens.isEmpty else { return nil }
         var best: (index: Int, distance: CGFloat)?
         for (index, frame) in screens.enumerated() {
@@ -253,7 +252,7 @@ enum PaletteLayout {
     // MARK: - What a drag in the panel lands on
 
     /// The Slot whose chip holds `point`, or nil when no chip does (spec 24, story 97).
-    static func chip(at point: CGPoint, showingBanner banner: Bool = false) -> Int? {
+    public static func chip(at point: CGPoint, showingBanner banner: Bool = false) -> Int? {
         (1...Library.slotCount).first { chipFrame($0, showingBanner: banner).contains(point) }
     }
 
@@ -261,7 +260,7 @@ enum PaletteLayout {
     /// 96–97): a Slot's chip, or the place in the stack the point means. Anywhere else in the
     /// panel is no target at all, and neither is the chip of the Slot the dragged Shot already
     /// lives in, which the drop would not change (spec 24, story 97).
-    static func dropSpot(
+    public static func dropSpot(
         at point: CGPoint,
         stack: PaletteStack,
         selected: Int,
@@ -282,7 +281,7 @@ enum PaletteLayout {
 ///
 /// The panel keeps no drag type of its own: a drag that started in the panel is a Shot it already
 /// knows, so its own drops are decided without a custom pasteboard type (spec 24, Drag-out).
-enum PaletteDropSpot: Equatable {
+public enum PaletteDropSpot: Equatable, Sendable {
     case chip(Int)
     case stack(Int)
 }
@@ -294,19 +293,24 @@ enum PaletteDropSpot: Equatable {
 /// Every card is centred on the column's spine, so the stack narrows without tilting. The
 /// geometry is resting geometry: hover moves what is drawn, never where a card is, which is
 /// what keeps the pointer from flickering between a card and the one it came forward over.
-struct PaletteStack: Equatable {
+public struct PaletteStack: Equatable, Sendable {
     /// How much smaller each step away is.
-    static let shrink: CGFloat = 0.86
+    public static let shrink: CGFloat = 0.86
     /// How many Shots are visible on each side of the selection.
-    static let reach = 3
+    public static let reach = 3
 
     /// The selected card's size.
-    var card = PaletteLayout.cardSize
+    public var card = PaletteLayout.cardSize
     /// Where the selected card is centred, in the panel's coordinates.
-    var centre = PaletteLayout.stackCentre()
+    public var centre = PaletteLayout.stackCentre()
+
+    public init(card: CGSize = PaletteLayout.cardSize, centre: CGPoint = PaletteLayout.stackCentre()) {
+        self.card = card
+        self.centre = centre
+    }
 
     /// The size of a card `distance` steps away, in either direction.
-    func size(at distance: Int) -> CGSize {
+    public func size(at distance: Int) -> CGSize {
         let scale = pow(Self.shrink, CGFloat(abs(distance)))
         return CGSize(width: card.width * scale, height: card.height * scale)
     }
@@ -315,7 +319,7 @@ struct PaletteStack: Equatable {
     ///
     /// Each step clears half of the card before it, so a card shows only the half of itself that
     /// reaches past the one in front.
-    func frame(at distance: Int) -> CGRect {
+    public func frame(at distance: Int) -> CGRect {
         let scaled = size(at: distance)
         var offset: CGFloat = 0
         for step in 0..<abs(distance) {
@@ -336,7 +340,7 @@ struct PaletteStack: Equatable {
     /// `hovered` is the card the pointer brings forward: it is drawn last, at full size, and the
     /// rest are layered by their distance from it rather than from the selection, so the cards
     /// between it and the selection fall behind it (spec 24, Palette, pointer).
-    func drawOrder(above: Int, below: Int, hovered: Int? = nil) -> [Int] {
+    public func drawOrder(above: Int, below: Int, hovered: Int? = nil) -> [Int] {
         let front = hovered ?? 0
         let reach = min(Self.reach, max(above, below))
         var order: [Int] = []
@@ -357,7 +361,7 @@ struct PaletteStack: Equatable {
     ///
     /// The nearest card is asked first: a point inside a far card's frame but behind the one in
     /// front of it belongs to the one in front, which is what the stack looks like.
-    func distance(at point: CGPoint, above: Int, below: Int) -> Int? {
+    public func distance(at point: CGPoint, above: Int, below: Int) -> Int? {
         for step in 0...min(Self.reach, max(above, below)) {
             if step == 0 {
                 if frame(at: 0).contains(point) { return 0 }
@@ -373,7 +377,7 @@ struct PaletteStack: Equatable {
     /// the point is over, or where between and past the cards it sits, in card steps from the
     /// selection. The result stays inside the Slot, so a drag to the bottom of the column reaches
     /// the last Shot even though the stack draws only three each side (spec 24, story 96).
-    func dropIndex(at point: CGPoint, selected: Int, count: Int) -> Int {
+    public func dropIndex(at point: CGPoint, selected: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
         let step = frame(at: 1).midY - frame(at: 0).midY
         guard step > 0 else { return selected }
@@ -387,7 +391,7 @@ struct PaletteStack: Equatable {
 /// stack's column, so the cards are drawn and hover-tested as one of the panel's rows (spec 24,
 /// story 105).
 extension PaletteStack {
-    init(showingBanner banner: Bool) {
+    public init(showingBanner banner: Bool) {
         self.init(centre: PaletteLayout.stackCentre(showingBanner: banner))
     }
 }
@@ -398,16 +402,18 @@ extension PaletteStack {
 /// A trackpad reports far more events than notches, so its travel is carried between events and
 /// the leftover stays for the next one; a change of direction drops it, so a hand that turns
 /// around does not have to spend the old travel first.
-struct PaletteScrolling: Equatable {
+public struct PaletteScrolling: Equatable, Sendable {
     /// How far a trackpad travels for one step.
-    static let pointsPerStep: CGFloat = 24
+    public static let pointsPerStep: CGFloat = 24
 
     /// The travel not yet spent on a step.
     private(set) var travelled: CGFloat = 0
 
+    public init() {}
+
     /// How many Shots towards the end of the Slot one scroll moves the selection, where
     /// `deltaY` is the event's own: a positive one is a scroll towards the start.
-    mutating func selectionSteps(deltaY: CGFloat, precise: Bool) -> Int {
+    public mutating func selectionSteps(deltaY: CGFloat, precise: Bool) -> Int {
         guard deltaY != 0 else { return 0 }
         guard precise else {
             // A wheel notch is one step, however coarse its distance is.
