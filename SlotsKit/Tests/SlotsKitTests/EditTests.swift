@@ -52,10 +52,9 @@ struct EditTests {
         var shot = try #require(store.shots[id])
         shot.markup.marks = [redRect]
         store.updateShot(shot)
-        // The edit's own render, not a later read: no one asked for the cache here.
-        await store.refreshes[id]?.value
-
-        let image = try bitmap(try #require(flattenedPNG(in: root, id)))
+        // Through the public seam: a Copy or the palette reading right after the edit waits for the
+        // render it started instead of being served the image it replaced.
+        let image = try bitmap(try await store.flattenedPNG(for: id))
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
