@@ -232,6 +232,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The palette arrives with app-palette. A press while the editor is open acts as Done
         // first, as the Capture Hotkey does (spec 24, story 45).
         finishEditor()
+        // The palette needs the stage, and a Re-capture may be holding it: the session ends that
+        // flow itself, so the cursor comes back and the next trigger captures. The Capture
+        // Hotkey needs nothing here, because `start()` ends a running capture as its toggle.
+        captureSession?.cancelRecapture()
     }
 
     /// Opens the editor for one Shot. The editor owns itself until it ends.
@@ -241,6 +245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.iconFrame = { [weak self] in self?.iconFrame }
         editor.onFiling = { [weak self] in self?.showTrayGlyph() }
         editor.onEnd = { [weak self] in self?.editor = nil }
+        // Re-capture runs the Capture session's own flow and hands the image back to the editor.
+        editor.captureAgain = { [weak self] result in
+            self?.captureSession?.startRecapture(result)
+        }
         self.editor = editor
         editor.open()
     }

@@ -26,6 +26,10 @@ final class CaptureSession {
     /// the Preview can show it on that screen.
     var onCaptured: ((Shot.ID, PreviewOrigin) -> Void)?
 
+    /// Re-capture's result, while that flow runs: the image goes back to the editor
+    /// instead of being filed as a new Shot.
+    private var recapture: (@MainActor (ScreenCapture.Captured?) -> Void)?
+
     private let store: Store
     private let stage: Stage
     private let permissions: Permissions
@@ -58,6 +62,15 @@ final class CaptureSession {
             cancel()
             return
         }
+        // A normal trigger is not a Re-capture: an answer still pending from one is dropped
+        // here, so this capture files a Shot rather than being handed to an editor that may
+        // already be gone (spec 24, Re-capture).
+        finishRecapture(nil)
+        captureOncePermitted()
+    }
+
+    /// Starts the capture, reading the permission again first when the last reading said no.
+    private func captureOncePermitted() {
         guard permissions.screenRecording else {
             // The reading is a moment old at worst, but a permission granted since it
             // was taken must not be refused: read it again before saying no.
@@ -94,9 +107,45 @@ final class CaptureSession {
         Cursor.hide()
     }
 
+    /// A capture for a saved Shot's Re-capture: the normal overlay, in the screen's space,
+    /// with the image handed back instead of filed, and no Preview (spec 24, Re-capture).
+    /// Esc, a cancelled drag, or a trigger that closes the flow reports `nil`.
+    func startRecapture(_ result: @escaping @MainActor (ScreenCapture.Captured?) -> Void) {
+        recapture = result
+        guard !isCapturing, !isMissingScreenRecording else {
+            // Nothing can capture now, and the editor is already hidden: it hears at once.
+            finishRecapture(nil)
+            return
+        }
+        captureOncePermitted()
+    }
+
+    /// Hands Re-capture's answer back, once: whatever ends the flow, the editor hears about it.
+    private func finishRecapture(_ captured: ScreenCapture.Captured?) {
+        let result = recapture
+        recapture = nil
+        result?(captured)
+    }
+
     /// Esc, and a second trigger while capturing.
     func cancel() {
         end()
+        finishRecapture(nil)
+    }
+
+    /// Ends a Re-capture that has not answered yet — running, at its missing-Screen-Recording
+    /// panel, or still waiting on the permission reading — through the same paths a cancel takes,
+    /// so the cursor comes back and the flow resets. A Hotkey that ends the editor without
+    /// starting a capture calls this first.
+    func cancelRecapture() {
+        guard recapture != nil else { return }
+        if isMissingScreenRecording {
+            dismissMissingScreenRecording()
+        } else if isCapturing {
+            cancel()
+        } else {
+            finishRecapture(nil)
+        }
     }
 
     // MARK: - Missing Screen Recording
@@ -128,6 +177,8 @@ final class CaptureSession {
         isMissingScreenRecording = false
         missingDisplay = nil
         stage.clear()
+        // A Re-capture that stops at the panel took nothing either.
+        finishRecapture(nil)
     }
 
     /// Allow…, and `↩`: the drag-to-grant bar takes over, and the user grants Screen
@@ -290,7 +341,16 @@ final class CaptureSession {
             // One composited frame, so the emptied stage is really gone.
             try? await Task.sleep(for: .milliseconds(50))
             do {
-                guard let captured = try await take() else { return }
+                guard let captured = try await take() else {
+                    finishRecapture(nil)
+                    return
+                }
+                // Re-capture's image belongs to the Shot its editor already has, and files
+                // nothing.
+                if recapture != nil {
+                    finishRecapture(captured)
+                    return
+                }
                 let shot = try store.addCapturedShot(
                     png: try captured.png(),
                     pixelSize: captured.pixelSize,
@@ -300,6 +360,7 @@ final class CaptureSession {
                     onCaptured?(shot, PreviewOrigin(screen: screen, rect: rect))
                 }
             } catch {
+                finishRecapture(nil)
                 report(error)
             }
         }

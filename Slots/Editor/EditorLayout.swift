@@ -236,6 +236,8 @@ enum EditorLayout {
         var savedSlotLabel: String?
         /// Whether the Shot is new: only a new Shot has Slot chips and Discard.
         var isNew: Bool
+        /// Whether Re-capture is the last change, which puts the Undo chip in the row.
+        var isRecaptured: Bool
     }
 
     /// How much of the control row's labels is shown. The row shortens in three steps when it
@@ -271,7 +273,14 @@ enum EditorLayout {
         }
         // The right side, in the order the row keeps room for: the Undo chip, Re-capture,
         // Copy, Discard, Done.
-        let actions = items.isNew ? ["Copy", "Discard", "Done"] : ["Copy", "Done"]
+        var actions: [String] = []
+        if items.isRecaptured {
+            actions.append(style == .full ? "Undo Re-captured" : "Undo")
+        }
+        if !items.isNew {
+            actions.append("Re-capture")
+        }
+        actions += items.isNew ? ["Copy", "Discard", "Done"] : ["Copy", "Done"]
         widths += actions.map { actionWidth($0, style: style) }
         return widths.reduce(0, +) + controlSpacing * CGFloat(max(0, widths.count - 1))
     }

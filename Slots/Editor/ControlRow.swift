@@ -1,13 +1,12 @@
 import SlotsKit
 import SwiftUI
 
-/// The editor's control row: the Slot Done files into on the left, and Copy, Discard, and Done
-/// on the right, shortened in three steps when it doesn't fit (spec 24, Editor).
+/// The editor's control row: the Slot Done files into on the left, and the "Re-captured" Undo
+/// chip, Re-capture, Copy, Discard, and Done on the right, shortened in three steps when it
+/// doesn't fit (spec 24, Editor).
 ///
 /// The left side is the five Slot chips for a new Shot, with a dot on the Current Slot and the
-/// chosen chip filled, or "<Slot name> · autosaves" for a saved one. The row keeps the places,
-/// between the left side and Copy, for the "Re-captured" Undo chip and Re-capture, which arrive
-/// with a later item.
+/// chosen chip filled, or "<Slot name> · autosaves" for a saved one.
 struct ControlRow: View {
     let editor: Editor
 
@@ -76,11 +75,24 @@ struct ControlRow: View {
     // MARK: - Right
 
     @ViewBuilder private var right: some View {
+        if editor.isRecaptured {
+            // The Undo chip: one click undoes the Re-capture itself (spec 24, story 79).
+            action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
+        }
+        if !editor.isNewShot {
+            action("Re-capture", symbol: "camera") { editor.recapture() }
+        }
         action("Copy", symbol: "doc.on.doc") { editor.copy() }
         if editor.isNewShot {
             action("Discard", symbol: "trash") { editor.discard() }
         }
         action("Done", symbol: "checkmark") { editor.done() }
+    }
+
+    /// The Undo chip's label: "Undo Re-captured" while the row has its room, "Undo" once it
+    /// shortens, and its symbol alone at the row's last step (spec 24, Editor).
+    private var undoLabel: String {
+        style == .full ? "Undo Re-captured" : "Undo"
     }
 
     /// One action of the row: its symbol and label, or its symbol alone at the row's last step.
