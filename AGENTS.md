@@ -2,12 +2,14 @@
 
 A macOS app for capturing screenshots, marking them up, commenting on them, and copying them to any agent chat.
 
-## Agent skills
+## Building, testing and live runs
 
-### Domain docs
+Read `docs/agents/running-slots.md` before you build, test, launch or probe the app: it covers the gate (`scripts/check`), signing and permissions, and how to keep a live run out of the user's library.
 
-Single-context. See `.agents/skills/domain-modeling/domain.md` for the consumer rules.
+## Domain docs
 
-### Triage labels
+Single-context. Read `GLOSSARY.md` for the domain language, and the ADRs in `docs/adr/` that touch the area you work in.
+
+## Triage labels
 
 See `docs/agents/triage-labels.md` for the label vocabulary.
