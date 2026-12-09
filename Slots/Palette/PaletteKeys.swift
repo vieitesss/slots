@@ -108,11 +108,13 @@ enum PaletteKeyRules {
             }
         }
         // While the Comment is being typed in, the field has the single-key shortcuts, `⌘C`
-        // and `⌘Z`: only the ways out, and the keys that cannot be typed, are the palette's, and
+        // and `⌘Z`: only the ways out, and the keys that cannot be typed, are the palette's.
+        // `↩` saves the Comment and closes the panel, `⇧↩` is the field's own new line, and
         // `Esc` leaves the field instead of closing the panel.
         if state.isCommentFocused {
             switch key {
             case .tab, .leaveComment, .escape: return .leaveComment
+            case .edit: return .close
             case .copySlot: return state.canCopySlot ? .copySlot : .none
             case .settings: return .openSettings
             default: return .none
@@ -154,10 +156,10 @@ enum PaletteKeyRules {
         }
     }
 
-    /// The Comment field's corner hint: `Tab` while nothing is being typed in it, `⌘↩` while
+    /// The Comment field's corner hint: `Tab` while nothing is being typed in it, `↩` while
     /// typing (spec 24, Palette, Comment field).
     static func commentHint(isCommentFocused: Bool) -> String {
-        isCommentFocused ? "⌘↩" : "Tab"
+        isCommentFocused ? "↩" : "Tab"
     }
 
     /// One line of the key hints overlay: the keys, and what they do.

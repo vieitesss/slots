@@ -9,9 +9,10 @@ import SwiftUI
 /// key handler sees both before the field does.
 struct CommentField: View {
     let editor: Editor
-    /// How far the placeholder sits below the field's top edge: half the room the text view
-    /// keeps around its lines.
-    private static let placeholderInset = EditorLayout.commentInset / 2
+    /// How far the text view keeps its text from the field's leading edge: its text container's
+    /// line fragment padding, which is all of it, since the container sits at the view's corner.
+    /// The placeholder takes the same room, so it starts where typed text and the caret do.
+    private static let textLeading: CGFloat = 5
 
     @FocusState private var isFocused: Bool
 
@@ -32,11 +33,14 @@ struct CommentField: View {
 
     /// "Add a comment", shown while the Comment is empty. A Comment that is only whitespace
     /// counts as none (spec 24, story 74), so it shows the placeholder too.
+    ///
+    /// The text view keeps no room above its first line and `textLeading` to its left, so the
+    /// placeholder takes exactly that and its first glyph lands on the caret's.
     private var placeholder: some View {
         Text("Add a comment")
             .font(.system(size: EditorLayout.commentFontSize))
             .foregroundStyle(.tertiary)
-            .padding(.top, Self.placeholderInset)
+            .padding(.leading, Self.textLeading)
             .allowsHitTesting(false)
             .opacity(
                 editor.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0

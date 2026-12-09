@@ -6,7 +6,7 @@ import SwiftUI
 /// with `Tab` or a click and saved as it is typed (spec 24, story 91).
 ///
 /// It is shaded while it has the keys, and its corner says how to get in and out: `Tab` while the
-/// panel has the keys, `⌘↩` while typing. The panel's key handler owns the ways in and out, so the
+/// panel has the keys, `↩` while typing. The panel's key handler owns the ways in and out, so the
 /// field follows `Palette.isCommentFocused` rather than deciding for itself.
 struct PaletteCommentField: View {
     let palette: Palette
