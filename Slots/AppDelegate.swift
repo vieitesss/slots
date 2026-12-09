@@ -43,11 +43,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
         trackCurrentSlot()
 
-        let hotkeys = Hotkeys()
+        let hotkeys = Hotkeys.shared
         hotkeys.onCapture = { [weak self] in self?.hotkeyCapture() }
         hotkeys.onOpenPalette = { [weak self] in self?.hotkeyOpenPalette() }
         hotkeys.start()
         self.hotkeys = hotkeys
+
+        // Permissions only move on a read, so the moments they can have moved are the
+        // moments Slots reads again. No timer: another app coming to the front covers a
+        // grant made in System Settings, and the dot follows it.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in await Permissions.shared.refresh() }
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -71,7 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`.
+    /// The Menu bar icon shows the Current Slot, `1.square` through `5.square`, with an
+    /// orange dot while Screen Recording is missing. The dot is read here, inside the
+    /// tracking, so a grant that comes or goes redraws the icon.
     private func trackCurrentSlot() {
         guard let store else { return }
         withObservationTracking {
@@ -86,9 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The tray glyph holds the icon while a filed Shot settles into it; it puts the
         // Current Slot back itself.
         guard !isShowingTray else { return }
-        statusItem?.button?.image = NSImage(
-            systemSymbolName: "\(slot).square",
-            accessibilityDescription: "Slot \(slot)"
+        statusItem?.button?.image = MenuBarIcon.slot(
+            slot,
+            needsAttention: !Permissions.shared.screenRecording
         )
     }
 
@@ -103,9 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A second file restarts the 0.6 s: the glyph stays up from the latest one.
         trayGlyph?.cancel()
         isShowingTray = true
-        statusItem?.button?.image = NSImage(
-            systemSymbolName: "tray.and.arrow.down",
-            accessibilityDescription: "Filed"
+        statusItem?.button?.image = MenuBarIcon.tray(
+            needsAttention: !Permissions.shared.screenRecording
         )
         trayGlyph = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
@@ -120,15 +132,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
         let isSecondaryClick = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
-        // A left click opens the palette once it exists.
-        guard isSecondaryClick else { return }
-        let menu = makeMenu()
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        // A click is one of the moments Slots reads the permissions again, so the dot and
+        // the Allow… item follow a grant the user just made. The menu is built after the
+        // read, so it never offers to allow a permission that is already on.
+        Task {
+            await Permissions.shared.refresh()
+            // A left click opens the palette once it exists.
+            guard isSecondaryClick else { return }
+            let menu = makeMenu()
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        }
     }
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+
+        // Without Screen Recording every capture would fail, so the way to grant it sits
+        // above Capture, which is the one thing the grant is for.
+        if !Permissions.shared.screenRecording {
+            let allow = NSMenuItem(
+                title: "Allow Screen Recording…",
+                action: #selector(allowScreenRecording(_:)),
+                keyEquivalent: ""
+            )
+            allow.target = self
+            menu.addItem(allow)
+            menu.addItem(.separator())
+        }
 
         // The right-click Capture item is the fallback while the Capture Hotkey is
         // in use by another app; Open Slots gains its action with a later item.
@@ -166,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // flight, so the capture starts over an empty stage and never loses a Shot.
         preview?.fileAtOnce()
         captureSession?.start()
+    }
+
+    /// The way to fix a missing Screen Recording grant from the menu bar: the same drag
+    /// flow every other Allow… starts.
+    @objc private func allowScreenRecording(_ sender: Any?) {
+        GrantFlow.start(.screenRecording)
     }
 
     /// The Capture Hotkey takes the Menu item's path, so a press during a capture
