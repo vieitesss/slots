@@ -463,14 +463,16 @@ final class Editor {
     func dragMark(to point: CGPoint, shift: Bool) {
         guard phase == .editing else { return }
         let isFirst = !isDragging
-        // The tool the press works with: finishing the typing may put the Text tool away.
-        let tool = self.tool
         if isFirst {
             isDragging = true
             takeKeys()
             // A press on the Shot ends the typing it interrupts, before it does anything else.
             finishText()
         }
+        // The tool the press works with is the one finishing the typing left behind: an unlocked
+        // Text tool has put itself back to Select, so the press picks or deselects as Select does
+        // rather than starting a second text mark (spec 24, stories 48, 53, 59).
+        let tool = self.tool
         let point = imagePoint(point)
         if tool == .text {
             if isFirst {
@@ -759,11 +761,17 @@ final class Editor {
               let index = shot?.markup.marks.firstIndex(where: { $0.id == selectedMark })
         else { return }
         let isRemeasured = style.weight != previous.weight || style.filled != previous.filled
+        // Only a new weight sets the size. A Fill change keeps the size the mark's handle chose,
+        // and re-measures just the box, for the label's room (spec 24, stories 53, 309).
+        let weightFontSize = style.weight != previous.weight
+            ? MarkupText.fontSize(for: style.weight)
+            : nil
         edit { shot in
             shot.markup.marks[index].style = style
-            guard isRemeasured, case .text(let text, let frame, _) = shot.markup.marks[index].kind
+            guard isRemeasured,
+                  case .text(let text, let frame, let markFontSize) = shot.markup.marks[index].kind
             else { return }
-            let fontSize = MarkupText.fontSize(for: style.weight)
+            let fontSize = weightFontSize ?? markFontSize
             shot.markup.marks[index].kind = .text(
                 text: text,
                 frame: MarkupText.frame(
