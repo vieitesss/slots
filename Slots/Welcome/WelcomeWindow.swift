@@ -64,6 +64,9 @@ enum WelcomeWindow {
         self.window = window
         window.isOpaque = false
         window.backgroundColor = .clear
+        // The card is the window, title bar included: the glass runs up under the traffic
+        // lights, so no clear band is left above it for a click to fall through.
+        window.styleMask.insert(.fullSizeContentView)
         window.isMovableByWindowBackground = true
         // `adopt` reports again on every layout, so the card is placed on the first one
         // only: a card the user dragged stays where it was put.
@@ -104,13 +107,13 @@ enum WelcomeWindow {
     private static func center(_ window: NSWindow) {
         guard centersItself else { return }
         guard let screen = window.screen ?? NSScreen.main else { return }
-        // The window carries the card's chrome above its content, so the content is what is
-        // centred and the window follows it.
+        // The glass fills the window, so the frame is the card and the card is what is
+        // centred.
         let visible = screen.visibleFrame
-        let content = window.contentLayoutRect
+        let card = window.frame
         window.setFrameOrigin(NSPoint(
-            x: visible.midX - content.midX,
-            y: visible.midY - content.midY
+            x: visible.midX - card.width / 2,
+            y: visible.midY - card.height / 2
         ))
     }
 
