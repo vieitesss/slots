@@ -460,11 +460,67 @@ struct CopyTests {
         let files = try await store.copyFiles(forSlot: 2)
         #expect(files.map(\.lastPathComponent) == ["slot-2-1.png", "slot-2-2.png"])
     }
+    @Test func copySlotDoesNotWaitForARenderOfAShotInAnotherSlot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let pasteboard = Self.privatePasteboard()
+
+        let first = try copyShot(in: root, comment: "first")
+        let second = try copyShot(in: root, comment: "second")
+        let elsewhere = try copyShot(in: root, comment: "in another Slot")
+        try writeLibrary(in: root, slots: [("Login bug", [first, second]), (nil, [elsewhere])])
+
+        // The other Slot's Shot has a render in flight that finishes only when this test lets it.
+        let held = shotFolder(root, elsewhere).appending(path: FlattenedCache.fileName)
+        let gate = SeamGate()
+        await FlattenedCache.shared.holdSeam(for: held) { point, _ in await gate.reach(point) }
+        let release = GateRelease()
+
+        let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
+        try #require(await gate.next(within: .seconds(5)) == .rendered)
+
+        // Let go well after the copy should be done: a Copy Slot that waits for that render fails
+        // on the flag instead of leaving the suite waiting for it.
+        let guardian = Task.detached {
+            try? await Task.sleep(for: .seconds(1))
+            await release.open()
+            await gate.open()
+        }
+
+        try await store.copySlot(1)
+        let waited = await release.isOpen
+        await guardian.value
+        await gate.open()
+        await FlattenedCache.shared.holdSeam()
+
+        #expect(waited == false, "Copy Slot waited for a render of a Shot in another Slot")
+        let items = try #require(pasteboard.pasteboardItems)
+        #expect(items.count == 2)
+        let names = try items.map { item -> String in
+            let string = try #require(item.string(forType: .fileURL))
+            return try #require(URL(string: string)).lastPathComponent
+        }
+        #expect(names == ["login-bug-1.png", "login-bug-2.png"])
+        for item in items {
+            let png = try #require(item.data(forType: .png))
+            #expect(try bitmap(png).width == 800)
+        }
+    }
 }
 
 // MARK: - Helpers
 
 extension CopyTests {
+    /// Whether the held render has been let go, so a copy that waited for it can be told from one
+    /// that did not.
+    private actor GateRelease {
+        private(set) var isOpen = false
+
+        func open() { isOpen = true }
+    }
+
     /// A pasteboard of its own for each test, so no run reads another's items.
     static func privatePasteboard() -> NSPasteboard {
         NSPasteboard(name: .init(UUID().uuidString))
