@@ -1,0 +1,45 @@
+import SlotsKit
+import SwiftUI
+
+/// The Comment: a plain multi-line field directly under the Shot, with the placeholder "Add a
+/// comment" (spec 24, Comment stories 69-74).
+///
+/// Its height comes from `EditorLayout`, computed from the text and the width rather than
+/// measured after layout, so it never goes stale. `↩` adds a line and `⌘↩` is Done: the editor's
+/// key handler sees both before the field does.
+struct CommentField: View {
+    let editor: Editor
+    /// How far the placeholder sits below the field's top edge: half the room the text view
+    /// keeps around its lines.
+    private static let placeholderInset = EditorLayout.commentInset / 2
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextEditor(text: Binding(get: { editor.comment }, set: { editor.setComment($0) }))
+            .font(.system(size: EditorLayout.commentFontSize))
+            .scrollContentBackground(.hidden)
+            .textEditorStyle(.plain)
+            .focused($isFocused)
+            .overlay(alignment: .topLeading) { placeholder }
+            // The editor's key handler owns `Tab` and `Esc`, so the field follows it rather than
+            // deciding for itself when it has the keys.
+            .onAppear { isFocused = editor.isCommentFocused }
+            .onChange(of: editor.isCommentFocused) { _, focused in isFocused = focused }
+            .onChange(of: isFocused) { _, focused in editor.isCommentFocused = focused }
+            .accessibilityLabel("Comment")
+    }
+
+    /// "Add a comment", shown while the Comment is empty. A Comment that is only whitespace
+    /// counts as none (spec 24, story 74), so it shows the placeholder too.
+    private var placeholder: some View {
+        Text("Add a comment")
+            .font(.system(size: EditorLayout.commentFontSize))
+            .foregroundStyle(.tertiary)
+            .padding(.top, Self.placeholderInset)
+            .allowsHitTesting(false)
+            .opacity(
+                editor.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0
+            )
+    }
+}

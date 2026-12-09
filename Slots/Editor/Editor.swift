@@ -1,0 +1,483 @@
+import AppKit
+import Carbon.HIToolbox
+import Observation
+import SlotsKit
+import SwiftUI
+
+/// The editor: one Shot open for editing in a glass sheet that grew out of the Preview's card
+/// (spec 24, Editor).
+///
+/// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
+/// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
+/// new Shot, `⌘1`-`⌘5` the Slot Done files into, and `Tab` into and out of the Comment. Every
+/// change goes through `EditSession`, and Done or Discard ends the session.
+@MainActor
+@Observable
+final class Editor {
+    /// What the sheet is doing, which decides the flight it is on (spec 24, Motion).
+    enum Phase: Equatable {
+        /// Growing out of the Preview's card, its panes fading in behind the flight.
+        case opening
+        /// Resting: it takes the keys and the mouse over its sheet.
+        case editing
+        /// On its way into the Menu bar icon: the Store has the Shot's fate already.
+        case filing
+        /// Dropping away: a new Shot is gone.
+        case discarding
+    }
+
+    /// The longest side of the image the sheet draws, in pixels, when the screen asks for less.
+    private static let thumbnailPixels = 2000
+
+    let shotID: Shot.ID
+    /// Where the card and its Shot were when the Shot was handed over: the flight starts there.
+    let handover: EditorHandover
+    /// Whether the Shot is the Preview's, which is what gives it Slot chips and Discard. Read
+    /// once, so the row does not change under the flight that files it.
+    let isNewShot: Bool
+
+    private(set) var phase = Phase.opening
+    /// How far the glass and the Shot are along their flight, from 0 where it starts to 1 where
+    /// it lands. `Morph` blends their position, size, and corner radius from this one value.
+    private(set) var morph: CGFloat = 0
+    /// How solid each surface is: the panes fade in behind the opening flight and out again
+    /// before the sheet leaves.
+    private(set) var glassOpacity: CGFloat = 1
+    private(set) var shotOpacity: CGFloat = 1
+    private(set) var panesOpacity: CGFloat = 0
+    private(set) var image: CGImage?
+    /// The Slot Done files a new Shot into, picked by its chip or `⌘1`-`⌘5`.
+    private(set) var chosenSlot: Int
+    /// The Comment as it is typed, which is what the sheet lays itself out from. It reaches the
+    /// Store a moment after typing stops, so a keystroke never asks the Shot's image to render
+    /// again (spec 24, Comment).
+    private(set) var comment: String
+    /// Whether the Comment has the keys, so `Tab` knows which way to go.
+    var isCommentFocused = false
+
+    /// The Menu bar icon's frame in AppKit's screen space, which is where a filed Shot flies.
+    var iconFrame: (() -> NSRect?)?
+    /// Runs when a filed Shot is on its way to the icon, so the icon can show the tray glyph.
+    var onFiling: (() -> Void)?
+    /// Runs when the editor is over and the stage is empty again.
+    var onEnd: (() -> Void)?
+
+    private let store: Store
+    private let stage: Stage
+    private let session: EditSession
+    private let screen: NSScreen
+    private var timer: Timer?
+    /// The pending write of the Comment, and how long typing waits before it lands.
+    private var commentWrite: Task<Void, Never>?
+    private static let commentWriteDelay = Duration.milliseconds(300)
+    /// Whether the sheet holds the mouse, which it does only while the pointer is over it.
+    private var takesMouse = false
+    /// Whether the editor has ended, so nothing ends it twice.
+    private var isEnded = false
+    /// Which flight is the newest: a flight only lands if none has replaced it.
+    private var flight = 0
+
+    init(store: Store, stage: Stage, shot: Shot.ID, handover: EditorHandover) {
+        self.store = store
+        self.stage = stage
+        self.shotID = shot
+        self.handover = handover
+        self.screen = handover.screen
+        self.session = EditSession(shot: shot, store: store)
+        self.isNewShot = store.library.pendingShot == shot
+        // A new Shot's Done files into the Current Slot until another chip is picked.
+        self.chosenSlot = store.library.currentSlot
+        self.comment = store.shots[shot]?.comment ?? ""
+    }
+
+    /// Whether a flight is taking the sheet away: nothing it can do runs a second time.
+    private var isLeaving: Bool { phase == .filing || phase == .discarding }
+
+    // MARK: - Showing
+
+    /// Draws the sheet on the card's screen and flies it out of the card.
+    func open() {
+        pollPointer()
+        stage.present(on: screen, keyHandler: { [weak self] event in
+            self?.handleKey(event) ?? false
+        }, content: { [weak self] screen in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(EditorSheet(editor: self, screen: screen))
+        })
+        // The editor takes the keys without activating Slots, so its own keys work at once
+        // (ADR 0006).
+        stage.makeKey(on: screen)
+        load()
+        startPolling()
+
+        let flight = self.flight
+        Task { @MainActor in
+            guard flight == self.flight else { return }
+            // The panes arrive behind the flight: 0.2 s in, over 0.22 s (spec 24, Motion).
+            withAnimation(.easeOut(duration: 0.22).delay(0.2)) { self.panesOpacity = 1 }
+            withAnimation(
+                .spring(response: 0.46, dampingFraction: 0.86),
+                completionCriteria: .logicallyComplete
+            ) {
+                self.morph = 1
+            } completion: {
+                self.landed(flight)
+            }
+        }
+    }
+
+    /// The Shot's flattened image at the size the sheet shows it.
+    private func load() {
+        Task {
+            let pixels = max(
+                Self.thumbnailPixels / 2,
+                Int(frames.shot.width * screen.backingScaleFactor)
+            )
+            do {
+                image = try await store.thumbnail(for: shotID, maxPixelSize: pixels)
+            } catch {
+                report(error, doing: "show the Shot")
+            }
+        }
+    }
+
+    // MARK: - Geometry
+
+    /// Where the sheet and its parts sit right now, in the stage's coordinates. The Comment's
+    /// height is computed from its text and the width, so the sheet grows as it is typed.
+    var frames: EditorFrames {
+        EditorLayout.frames(shotPoints: shotPoints, comment: comment, on: EditorScreen(screen))
+    }
+
+    /// The Shot's size in image points, which is what the sheet sizes itself from: the cropped
+    /// part when it has a crop, and the whole image before one.
+    var shotPoints: CGSize {
+        guard let shot, shot.scale > 0 else { return .zero }
+        if let crop = shot.crop {
+            return CGSize(width: crop.width, height: crop.height)
+        }
+        return CGSize(width: shot.pixelSize.width / shot.scale, height: shot.pixelSize.height / shot.scale)
+    }
+
+    /// A point in AppKit's screen space, in the stage's coordinates.
+    private func stagePoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x - screen.frame.minX, y: screen.frame.maxY - point.y)
+    }
+
+    // MARK: - The Shot and its Slot
+
+    var shot: Shot? { store.shots[shotID] }
+    var currentSlot: Int { store.library.currentSlot }
+
+    /// A Slot's name, or "Slot N" for one never renamed.
+    func slotLabel(_ slot: Int) -> String {
+        store.library.slots[slot - 1].name ?? "Slot \(slot)"
+    }
+
+    /// A saved Shot's Slot, which the control row shows as "<Slot name> · autosaves".
+    var savedSlotLabel: String? {
+        guard !isNewShot,
+              let index = store.library.slots.firstIndex(where: { $0.shots.contains(shotID) })
+        else { return nil }
+        return slotLabel(index + 1)
+    }
+
+    /// How much of the control row's labels fits the sheet (spec 24, three steps).
+    var controlRowStyle: EditorLayout.ControlRowStyle {
+        let items = EditorLayout.ControlRowItems(
+            slotLabels: (1...Library.slotCount).map(slotLabel),
+            currentSlot: currentSlot,
+            chosenSlot: chosenSlot,
+            savedSlotLabel: savedSlotLabel,
+            isNew: isNewShot
+        )
+        return EditorLayout.controlRowStyle(fitting: frames.controls.width, for: items)
+    }
+
+    // MARK: - Editing
+
+    /// Sets the Comment from the field: the sheet follows the text at once, and the Store a
+    /// moment after typing stops.
+    func setComment(_ text: String) {
+        guard text != comment else { return }
+        comment = text
+        commentWrite?.cancel()
+        commentWrite = Task { @MainActor in
+            try? await Task.sleep(for: Self.commentWriteDelay)
+            guard !Task.isCancelled else { return }
+            writeComment()
+        }
+    }
+
+    /// Writes the Comment as it stands, as its own undo step: a saved Shot autosaves, and a new
+    /// Shot's Comment goes with it when Done files it.
+    private func writeComment() {
+        commentWrite?.cancel()
+        commentWrite = nil
+        edit { $0.comment = comment }
+    }
+
+    /// Applies one change to the Shot as its own undo step.
+    private func edit(_ change: (inout Shot) -> Void) {
+        session.edit(change)
+    }
+
+    /// Picks the Slot Done files into: a chip, or `⌘1`-`⌘5`.
+    func pick(_ slot: Int) {
+        guard phase == .editing, isNewShot, (1...Library.slotCount).contains(slot) else { return }
+        chosenSlot = slot
+    }
+
+    /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
+    func copy() {
+        guard phase == .editing else { return }
+        Task {
+            do {
+                try await store.copy(shotID)
+            } catch {
+                report(error, doing: "copy Shot \(shotID.uuidString)")
+            }
+        }
+    }
+
+    // MARK: - Ending
+
+    /// `⌘↩`, and the Done button: a new Shot is filed into the chosen Slot, a saved one keeps
+    /// its place, and the sheet flies into the Menu bar icon.
+    func done() {
+        guard !isLeaving else { return }
+        file()
+        endSession(.done(intoSlot: chosenSlot))
+        // A sheet still arriving finishes at once rather than flying again.
+        if phase == .editing {
+            startLeaving(.filing)
+        } else {
+            end()
+        }
+    }
+
+    /// The Discard button, and `⌘⌫`: a new Shot's folder goes, and the sheet drops away. A
+    /// saved Shot has no Discard, so it keeps what it already has.
+    func discard() {
+        guard isNewShot, !isLeaving else { return }
+        discardShot()
+        endSession(.discard)
+        // A sheet still arriving drops without the flight, so the Shot is gone at once.
+        if phase == .editing {
+            startLeaving(.discarding)
+        } else {
+            end()
+        }
+    }
+
+    /// Done without a flight, for a Capture or palette Hotkey pressed while the editor is open
+    /// (spec 24, story 45): the Shot is filed at once, so what follows starts over an empty
+    /// stage and never loses an edit.
+    func finishAtOnce() {
+        if phase == .opening || phase == .editing {
+            file()
+            endSession(.done(intoSlot: chosenSlot))
+        }
+        end()
+    }
+
+    /// Done's Store change, at the action: the Shot leaves the Preview's hands now, so a crash
+    /// or a Hotkey right after it costs nothing.
+    private func file() {
+        guard isNewShot else { return }
+        do {
+            try store.filePendingShot(into: chosenSlot)
+        } catch {
+            report(error, doing: "file Shot \(shotID.uuidString)")
+        }
+    }
+
+    /// Discard's Store change, at the action: only an explicit Discard loses a Shot.
+    private func discardShot() {
+        do {
+            try store.discardPendingShot()
+        } catch {
+            report(error, doing: "discard Shot \(shotID.uuidString)")
+        }
+    }
+
+    /// Ends the edit session: its stack goes, the Shot's write lands, and the images its
+    /// `shot.json` no longer references go with them.
+    private func endSession(_ end: EditSession.End) {
+        writeComment()
+        let session = session
+        Task {
+            do {
+                try await session.end(end)
+            } catch {
+                report(error, doing: "end the Shot's edit")
+            }
+        }
+    }
+
+    /// Starts the flight out: the panes go at once, and the Shot and the glass fly to the Menu
+    /// bar icon or drop away (spec 24, Motion). The start is drawn in this turn and animated in
+    /// the next, so SwiftUI does not merge the reset with the animation.
+    private func startLeaving(_ leaving: Phase) {
+        releaseMouse()
+        phase = leaving
+        morph = 0
+        flight += 1
+        let flight = self.flight
+        if leaving == .filing {
+            onFiling?()
+        }
+        Task { @MainActor in
+            guard flight == self.flight else { return }
+            withAnimation(.easeOut(duration: 0.1)) { self.panesOpacity = 0 }
+            switch leaving {
+            case .filing:
+                withAnimation(.easeOut(duration: 0.21).delay(0.21)) {
+                    self.glassOpacity = 0
+                    self.shotOpacity = 0
+                }
+                withAnimation(
+                    .spring(response: 0.42, dampingFraction: 0.92),
+                    completionCriteria: .logicallyComplete
+                ) {
+                    self.morph = 1
+                } completion: {
+                    self.landed(flight, in: .gone)
+                }
+            default:
+                withAnimation(.easeIn(duration: 0.22)) {
+                    self.glassOpacity = 0
+                    self.shotOpacity = 0
+                }
+                withAnimation(.easeIn(duration: 0.22), completionCriteria: .logicallyComplete) {
+                    self.morph = 1
+                } completion: {
+                    self.landed(flight, in: .gone)
+                }
+            }
+        }
+    }
+
+    /// What a flight lands in: the sheet at rest, or the stage emptied.
+    private enum Landing {
+        case resting
+        case gone
+    }
+
+    /// Ends a flight, unless a newer one has replaced it: a sheet emptied underneath a flight
+    /// must not be emptied again when that flight's animation catches up.
+    private func landed(_ flight: Int, in landing: Landing = .resting) {
+        guard flight == self.flight else { return }
+        switch landing {
+        case .resting:
+            guard phase == .opening else { return }
+            phase = .editing
+            pollPointer()
+        case .gone:
+            end()
+        }
+    }
+
+    /// Empties the stage and stops the pointer poll: the sheet is gone.
+    private func end() {
+        guard !isEnded else { return }
+        isEnded = true
+        // A flight still on its way must not empty the stage the next surface draws on.
+        flight += 1
+        commentWrite?.cancel()
+        commentWrite = nil
+        stopPolling()
+        releaseMouse()
+        stage.clear()
+        onEnd?()
+    }
+
+    // MARK: - Keys
+
+    /// The keys the sheet answers to. Everything else goes where it would have gone.
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard !isLeaving else { return false }
+        let flags = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad])
+
+        if flags == .command,
+           event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
+            done()
+            return true
+        }
+        if flags == .command, event.keyCode == UInt16(kVK_Delete) {
+            // Discard is for a new Shot only; a saved Shot has no way to lose its edits.
+            discard()
+            return true
+        }
+        if flags == .command,
+           let characters = event.charactersIgnoringModifiers,
+           let slot = Int(characters), (1...Library.slotCount).contains(slot) {
+            pick(slot)
+            return true
+        }
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Tab) {
+            isCommentFocused.toggle()
+            return true
+        }
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape), isCommentFocused {
+            isCommentFocused = false
+            return true
+        }
+        return false
+    }
+
+    /// A click on the sheet: the editor takes the keys back without activating Slots, after a
+    /// click on the app underneath took them away (spec 24, story 42).
+    func takeKeys() {
+        stage.makeKey(on: screen)
+    }
+
+    // MARK: - The mouse
+
+    /// Starts reading the pointer, which is what decides when the stage takes the mouse.
+    private func startPolling() {
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            // The run loop runs this on the main thread, which is where the poll belongs.
+            MainActor.assumeIsolated { self?.pollPointer() }
+        }
+        // Common modes, so the poll keeps moving while a drag tracks the pointer.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopPolling() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Hands the mouse to the sheet, or back to the app underneath: it takes clicks only while
+    /// the pointer is over the sheet or the tool column (spec 24, story 42).
+    private func pollPointer() {
+        guard phase == .editing else {
+            releaseMouse()
+            return
+        }
+        let isInside = frames.takes(stagePoint(NSEvent.mouseLocation))
+        guard isInside != takesMouse else { return }
+        takesMouse = isInside
+        stage.takeMouse(isInside, on: screen)
+        if isInside {
+            takeKeys()
+        }
+    }
+
+    /// Gives the mouse back to the app underneath.
+    private func releaseMouse() {
+        guard takesMouse else { return }
+        takesMouse = false
+        stage.takeMouse(false, on: screen)
+    }
+
+    /// Reported the way Capture and the Preview report: the editor must never take focus, so
+    /// nothing it can show an alert on.
+    private func report(_ error: any Error, doing action: String) {
+        FileHandle.standardError.write(Data("Slots could not \(action): \(error)\n".utf8))
+    }
+}
