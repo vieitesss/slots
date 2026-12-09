@@ -329,11 +329,14 @@ final class Editor {
     }
 
     /// Writes the Comment as it stands, as its own undo step: a saved Shot autosaves, and a new
-    /// Shot's Comment goes with it when Done files it.
+    /// Shot's Comment goes with it when Done files it. The step carries the Comment's own name, so
+    /// `⌘Z` under a crop box can undo the typing without reaching the Markup under the box.
     private func writeComment() {
         commentWrite?.cancel()
         commentWrite = nil
-        edit { $0.comment = comment }
+        session.editComment { $0.comment = comment }
+        // A Comment written after a Re-capture puts its Undo chip away.
+        isRecaptured = session.isRecaptured
     }
 
     /// Applies one change to the Shot as its own undo step.
@@ -965,7 +968,10 @@ final class Editor {
         // stack before the one being undone: `⌘Z` in the Comment undoes the run just typed, and
         // the field shows what `refresh` reads back.
         writeComment()
-        guard session.undoManager.canUndo else { return }
+        // While the box is drawn, `⌘Z` undoes the Comment's typing and nothing else: the box is not
+        // on the stack until Apply, so a Markup or crop step underneath it would leave the two out
+        // of step (spec 24, stories 63, 68, 76).
+        guard isCropping ? session.isCommentUndoTop : session.undoManager.canUndo else { return }
         session.undoManager.undo()
         refresh()
     }
@@ -974,8 +980,9 @@ final class Editor {
     func redo() {
         guard !isLeaving, !isEnded else { return }
         writeComment()
-        // A Comment that landed just now is a new change, and it took the redo away.
-        guard session.undoManager.canRedo else { return }
+        // A Comment that landed just now is a new change, and it took the redo away. Under a crop
+        // box the same rule as `⌘Z` holds: only the Comment's typing comes forward.
+        guard isCropping ? session.isCommentRedoTop : session.undoManager.canRedo else { return }
         session.undoManager.redo()
         refresh()
     }
