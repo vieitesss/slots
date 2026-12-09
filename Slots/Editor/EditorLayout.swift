@@ -1,0 +1,273 @@
+import AppKit
+import CoreGraphics
+
+/// One screen, as the editor needs it: the whole frame and the part the menu bar and the
+/// Dock leave visible, both in AppKit's screen space.
+struct EditorScreen: Equatable {
+    let frame: CGRect
+    let visible: CGRect
+
+    init(frame: CGRect, visible: CGRect) {
+        self.frame = frame
+        self.visible = visible
+    }
+
+    init(_ screen: NSScreen) {
+        self.init(frame: screen.frame, visible: screen.visibleFrame)
+    }
+
+    /// How far the visible area starts below the screen's top edge.
+    var topInset: CGFloat { frame.maxY - visible.maxY }
+}
+
+/// Where the editor's parts sit, in the stage's coordinates: the screen's top-left corner is
+/// (0, 0) and y grows down, the way the Preview's card measures itself.
+struct EditorFrames: Equatable {
+    var sheet: CGRect
+    var shot: CGRect
+    var comment: CGRect
+    var controls: CGRect
+    var tools: CGRect
+
+    /// The parts that take the mouse. Everywhere else a click reaches the app underneath
+    /// (spec 24, story 42).
+    var hitRegions: [CGRect] { [sheet, tools] }
+
+    /// Whether a point in the stage's coordinates is over the editor.
+    func takes(_ point: CGPoint) -> Bool {
+        hitRegions.contains { $0.contains(point) }
+    }
+}
+
+/// The editor's measurements (spec 24, Editor): one glass sheet holding the Shot, the
+/// Comment, and the control row, with the tool column beside it.
+///
+/// The numbers the spec fixes are here as constants, and the sheet's size is worked out from
+/// them and the Shot: nothing here measures a drawn view, so the sizing holds on every screen
+/// and after every Comment.
+enum EditorLayout {
+    /// The sheet's corners, its padding, and the gap between its rows.
+    static let cornerRadius: CGFloat = 24
+    static let padding: CGFloat = 14
+    static let spacing: CGFloat = 12
+
+    /// How far the sheet sits below the top of the visible screen area.
+    static let topInset: CGFloat = 24
+
+    /// What a large Shot leaves free: 98 pt on each side, and 202 pt below.
+    static let sideInset: CGFloat = 98
+    static let bottomInset: CGFloat = 202
+
+    /// The sheet's narrowest, and how far a small Shot grows: up to 3×, until it is 380 pt
+    /// wide or 240 pt tall.
+    static let minimumWidth: CGFloat = 380
+    static let growth: CGFloat = 3
+    static let growthLimit = CGSize(width: 380, height: 240)
+
+    /// The Shot's corners inside the sheet: the ones it already has in the Preview's card.
+    static let shotCornerRadius: CGFloat = 10
+
+    /// The control row's height.
+    static let controlRowHeight: CGFloat = 28
+
+    /// The Comment starts at two lines, grows to six, and scrolls after that.
+    static let commentMinimumLines = 2
+    static let commentMaximumLines = 6
+    static let commentFontSize: CGFloat = 13
+    /// The room the Comment's text view keeps above and below its first and last line.
+    static let commentInset: CGFloat = 4
+
+    /// The tool column: 46 pt wide, 14 pt left of the sheet, aligned with its top. Markup is
+    /// a later item, so the column is an empty placeholder holding the place and the width.
+    static let toolColumnWidth: CGFloat = 46
+    static let toolColumnGap: CGFloat = 14
+    static let toolColumnHeight: CGFloat = 240
+    static let toolColumnCornerRadius: CGFloat = 14
+
+    // MARK: - The sheet
+
+    /// Where every part of the editor sits for a Shot of `shotPoints` with `comment` on
+    /// `screen`.
+    static func frames(shotPoints: CGSize, comment: String, on screen: EditorScreen) -> EditorFrames {
+        let shot = shotSize(for: shotPoints, on: screen)
+        let width = max(minimumWidth, shot.width + padding * 2)
+        let commentHeight = self.commentHeight(text: comment, width: width - padding * 2)
+        let height = padding + shot.height + spacing + commentHeight + spacing + controlRowHeight + padding
+
+        let sheet = CGRect(
+            x: visibleOrigin(on: screen).x + ((screen.visible.width - width) / 2).rounded(),
+            y: visibleOrigin(on: screen).y + topInset,
+            width: width,
+            height: height
+        )
+        let shotFrame = CGRect(
+            x: sheet.minX + ((width - shot.width) / 2).rounded(),
+            y: sheet.minY + padding,
+            width: shot.width,
+            height: shot.height
+        )
+        let commentFrame = CGRect(
+            x: sheet.minX + padding,
+            y: shotFrame.maxY + spacing,
+            width: width - padding * 2,
+            height: commentHeight
+        )
+        let controlsFrame = CGRect(
+            x: commentFrame.minX,
+            y: commentFrame.maxY + spacing,
+            width: commentFrame.width,
+            height: controlRowHeight
+        )
+        let toolsFrame = CGRect(
+            x: sheet.minX - toolColumnGap - toolColumnWidth,
+            y: sheet.minY,
+            width: toolColumnWidth,
+            height: toolColumnHeight
+        )
+        return EditorFrames(
+            sheet: sheet,
+            shot: shotFrame,
+            comment: commentFrame,
+            controls: controlsFrame,
+            tools: toolsFrame
+        )
+    }
+
+    /// Where the visible area starts in the stage's coordinates.
+    static func visibleOrigin(on screen: EditorScreen) -> CGPoint {
+        CGPoint(x: screen.visible.minX - screen.frame.minX, y: screen.topInset)
+    }
+
+    /// The Shot's size in the editor, in points: large Shots shrink to fit the visible area
+    /// minus 98 pt on each side and 202 pt below, and small ones grow up to 3× until they are
+    /// 380 pt wide or 240 pt tall, whichever comes first.
+    static func shotSize(for points: CGSize, on screen: EditorScreen) -> CGSize {
+        guard points.width > 0, points.height > 0 else { return .zero }
+        let room = CGSize(
+            width: max(1, screen.visible.width - sideInset * 2),
+            height: max(1, screen.visible.height - bottomInset)
+        )
+        let isSmall = points.width <= growthLimit.width && points.height <= growthLimit.height
+        let factor = isSmall
+            ? min(growth, growthLimit.width / points.width, growthLimit.height / points.height)
+            : min(1, room.width / points.width, room.height / points.height)
+        return CGSize(width: (points.width * factor).rounded(), height: (points.height * factor).rounded())
+    }
+
+    // MARK: - The Comment
+
+    /// How many lines the Comment takes at `width`, which is what its height is computed from
+    /// rather than measured after layout (spec 24, Editor).
+    static func commentLines(text: String, width: CGFloat) -> Int {
+        guard width > 0 else { return commentMinimumLines }
+        let height = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: commentFont]
+        ).height
+        return max(1, Int((height / commentLineHeight).rounded()))
+    }
+
+    /// The Comment's height: two lines at its shortest, six at its tallest, then it scrolls.
+    static func commentHeight(text: String, width: CGFloat) -> CGFloat {
+        let lines = min(
+            max(commentLines(text: text, width: width), commentMinimumLines),
+            commentMaximumLines
+        )
+        return CGFloat(lines) * commentLineHeight + commentInset
+    }
+
+    /// The height of one line of the Comment's font.
+    static var commentLineHeight: CGFloat {
+        let font = commentFont
+        return (font.ascender - font.descender + font.leading).rounded(.up)
+    }
+
+    private static var commentFont: NSFont {
+        .systemFont(ofSize: commentFontSize)
+    }
+
+    // MARK: - The control row
+
+    /// What the control row holds, which is what decides how wide it is and how it shortens.
+    struct ControlRowItems: Equatable {
+        /// The five Slots' chip labels: their name, or "Slot N" for one never renamed.
+        var slotLabels: [String]
+        /// The Current Slot, marked with a dot.
+        var currentSlot: Int
+        /// The Slot a new Shot's Done files into.
+        var chosenSlot: Int
+        /// A saved Shot's Slot, shown as "<Slot name> · autosaves" on the left.
+        var savedSlotLabel: String?
+        /// Whether the Shot is new: only a new Shot has Slot chips and Discard.
+        var isNew: Bool
+    }
+
+    /// How much of the control row's labels is shown. The row shortens in three steps when it
+    /// doesn't fit (spec 24, Editor).
+    enum ControlRowStyle: Equatable {
+        /// Full labels: named chips, "<Slot name> · autosaves", Copy, Discard, Done.
+        case full
+        /// Numbers-only chips and the saved Slot's name without "autosaves".
+        case compact
+        /// Icons only.
+        case icons
+    }
+
+    /// The first of the three steps that fits `width`, and icons when none does.
+    static func controlRowStyle(fitting width: CGFloat, for items: ControlRowItems) -> ControlRowStyle {
+        for style in [ControlRowStyle.full, .compact, .icons]
+        where controlRowWidth(style, items: items) <= width {
+            return style
+        }
+        return .icons
+    }
+
+    /// How wide the control row is at one of the three steps, its gaps included.
+    static func controlRowWidth(_ style: ControlRowStyle, items: ControlRowItems) -> CGFloat {
+        var widths: [CGFloat] = []
+        if items.isNew {
+            let labels = style == .full ? items.slotLabels : items.slotLabels.indices.map { "\($0 + 1)" }
+            widths += labels.enumerated().map { index, label in
+                chipWidth(label, isCurrent: index + 1 == items.currentSlot)
+            }
+        } else if let label = items.savedSlotLabel {
+            widths.append(textWidth(style == .full ? "\(label) · autosaves" : label, font: controlFont))
+        }
+        // The right side, in the order the row keeps room for: the Undo chip, Re-capture,
+        // Copy, Discard, Done.
+        let actions = items.isNew ? ["Copy", "Discard", "Done"] : ["Copy", "Done"]
+        widths += actions.map { actionWidth($0, style: style) }
+        return widths.reduce(0, +) + controlSpacing * CGFloat(max(0, widths.count - 1))
+    }
+
+    /// The gap between the control row's items.
+    private static let controlSpacing: CGFloat = 8
+    /// The room a chip or a labelled button keeps around its text.
+    private static let itemPadding: CGFloat = 8
+    /// The dot marking the Current Slot, and the room it takes before a chip's label.
+    static let currentDotSize: CGFloat = 6
+    private static var controlFont: NSFont {
+        .systemFont(ofSize: 11, weight: .medium)
+    }
+
+    /// The width of one Slot chip.
+    static func chipWidth(_ label: String, isCurrent: Bool) -> CGFloat {
+        let dot = isCurrent ? currentDotSize + 4 : 0
+        return ceil(textWidth(label, font: controlFont) + dot + itemPadding * 2)
+    }
+
+    /// The width of one control-row button: its symbol and label, or just its symbol.
+    static func actionWidth(_ action: String, style: ControlRowStyle) -> CGFloat {
+        guard style != .icons else { return actionIconWidth + itemPadding * 2 }
+        return actionIconWidth + 4 + ceil(textWidth(action, font: controlFont)) + itemPadding * 2
+    }
+
+    /// The width of a control-row button's symbol, which is the square its image keeps.
+    private static let actionIconWidth: CGFloat = 13
+
+    /// The width `text` takes at `font`, rounded up.
+    private static func textWidth(_ text: String, font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
+    }
+}
