@@ -17,6 +17,10 @@ final class Hotkeys {
         case refused(String)
     }
 
+    /// The one set of registrations in the app: the recorder in Settings rebinds what
+    /// the Hotkeys fire on, so it has to be the same instance.
+    static let shared = Hotkeys()
+
     let settings: HotkeySettings
     private(set) var capture: State = .cleared
     private(set) var openPalette: State = .cleared
@@ -27,6 +31,8 @@ final class Hotkeys {
 
     @ObservationIgnored private var registrations: [HotkeyAction: EventHotKeyRef] = [:]
     @ObservationIgnored private var handler: EventHandlerRef?
+    /// Whether the recorder has the Hotkeys standing down.
+    @ObservationIgnored private var isSuspended = false
 
     /// `'Slts'`, the four-character code Carbon tags Slots's Hotkeys with.
     @ObservationIgnored private static let signature = OSType(0x536C_7473)
@@ -49,6 +55,26 @@ final class Hotkeys {
         register(.openPalette)
     }
 
+    /// Stops both Hotkeys listening while the recorder waits for a key press.
+    ///
+    /// A registered Hotkey is handled before the window sees the key, so a press of the
+    /// current binding would capture instead of becoming the new one. The states stay
+    /// as they were, so no row changes under the user.
+    func suspend() {
+        guard !isSuspended else { return }
+        isSuspended = true
+        unregister(.capture)
+        unregister(.openPalette)
+    }
+
+    /// Puts both Hotkeys back on their saved bindings and re-reads what became of each.
+    func resume() {
+        guard isSuspended else { return }
+        isSuspended = false
+        register(.capture)
+        register(.openPalette)
+    }
+
     /// Rebinds at runtime: the old binding goes, the new one is registered, the state follows.
     ///
     /// Returns the refusal reason and saves nothing when Slots won't register the shortcut,
@@ -63,7 +89,9 @@ final class Hotkeys {
         case .capture: settings.setCapture(hotkey)
         case .openPalette: settings.setOpenPalette(hotkey)
         }
-        register(action)
+        // A recorder holding the Hotkeys off registers the new binding when it resumes,
+        // so nothing fires between the key press and the end of the recording.
+        if !isSuspended { register(action) }
         return nil
     }
 
