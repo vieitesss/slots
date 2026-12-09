@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store: Store
         do {
-            store = try Store()
+            store = try Store(root: Self.launchRoot)
         } catch {
             presentLibraryFailure(error)
             return
@@ -318,6 +318,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit(_ sender: Any?) {
         NSApp.terminate(nil)
+    }
+
+    /// The library folder a launch names with `-SlotsRoot <path>`, so a test run keeps its
+    /// Shots and Copies out of the user's own library. Read from the launch arguments only,
+    /// never from saved defaults; without the argument, the default Application Support one.
+    private static var launchRoot: URL? {
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        guard let path = arguments["SlotsRoot"] as? String else { return nil }
+        return URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// A refused `library.json` stops launch instead of being overwritten.
