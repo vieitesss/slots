@@ -650,9 +650,9 @@ final class Palette {
         dropTarget = spot
     }
 
-    /// A Shot dragged out of a card reaches no drop delegate of the panel — the panel is its own
-    /// drag's source, and macOS 26 delivers an in-app drag to the session, not to the drop — so
-    /// the session decides where it lands.
+    // A Shot dragged out of a card reaches no drop delegate of the panel — the panel is its own
+    // drag's source, and macOS 26 delivers an in-app drag to the session, not to the drop — so
+    // the session decides where it lands.
     func dragSessionUpdated(_ session: DragSession) {
         switch session.phase {
         case .active: setDropTarget(pointerDropTarget())
