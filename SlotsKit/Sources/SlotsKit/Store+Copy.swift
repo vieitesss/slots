@@ -32,6 +32,16 @@ extension Store {
         clipboard.write(files: files)
     }
 
+    /// A marked Copy: one file per marked Shot of the Slot, in Slot order, each with its own band.
+    ///
+    /// It is Copy Slot narrowed to the marks: the bands count the marks (`1/3`…), the file names
+    /// keep each Shot's place in the Slot, and a single mark copies exactly like Copy.
+    public func copyShots(_ ids: [Shot.ID], ofSlot slotNumber: Int) async throws {
+        let files = try await files(forSlot: slotNumber, keeping: Set(ids))
+        guard !files.isEmpty else { return }
+        clipboard.write(files: files)
+    }
+
     /// Copy Slot Comments: every Comment under its `x/y` line, Shots without one skipped.
     public func copySlotComments(_ slotNumber: Int) async throws {
         let ordered = slot(at: slotNumber).shots
@@ -102,17 +112,21 @@ extension Store {
     }
 
     /// The Shots of the Slot, in order, each with its own band and file name.
-    private func files(forSlot slotNumber: Int) async throws -> [ClipboardWriter.File] {
-        let name = slot(at: slotNumber).name
-        let ordered = slot(at: slotNumber).shots
+    ///
+    /// `keeping` narrows this to a set of Shots, which is what a marked Copy is: the labels count
+    /// what is being copied, and the names keep each Shot's place in the Slot.
+    private func files(forSlot slotNumber: Int, keeping kept: Set<Shot.ID>? = nil) async throws -> [ClipboardWriter.File] {
+        let slot = slot(at: slotNumber)
+        let ordered = slot.shots.filter { kept?.contains($0) ?? true }
         var jobs: [CopyJob] = []
         for (index, id) in ordered.enumerated() {
             guard let shot = shots[id] else { continue }
             let band = CopyJob.band(for: shot, label: ordered.count > 1 ? "\(index + 1)/\(ordered.count)" : nil)
+            let position = (slot.shots.firstIndex(of: id) ?? index) + 1
             jobs.append(CopyJob(
                 shot: shot,
                 band: band,
-                fileName: CopyFiles.fileName(slotName: name, slotNumber: slotNumber, position: index + 1)
+                fileName: CopyFiles.fileName(slotName: slot.name, slotNumber: slotNumber, position: position)
             ))
         }
         return try await write(jobs)

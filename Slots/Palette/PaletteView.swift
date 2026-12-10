@@ -262,8 +262,27 @@ struct PaletteView: View {
                         lineWidth: 1
                     )
             }
+            .overlay(alignment: .topTrailing) {
+                // A marked card says so: the mark decides what Copy copies, so it is on the card
+                // and not only in the footer's count.
+                if palette.marked.contains(card.id) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.accentColor)
+                        .padding(6)
+                }
+            }
             .contentShape(Rectangle())
-            .onTapGesture { palette.selectCard(at: distance) }
+            .onTapGesture {
+                // `⌘`-click marks the Shot where a plain click only selects it (spec 24,
+                // Palette, marks).
+                if NSEvent.modifierFlags.contains(.command) {
+                    palette.toggleMark(at: distance)
+                } else {
+                    palette.selectCard(at: distance)
+                }
+            }
             // A card dragged within the stack reorders it; dragged out of Slots it is the Shot's
             // PNG, read only if a drop asks for it (spec 24, stories 96, 121).
             .draggable(containerItemID: card.id)
@@ -349,7 +368,11 @@ struct PaletteView: View {
     private var footer: some View {
         let frame = PaletteLayout.footerFrame(showingBanner: showsBanner)
         return HStack(spacing: 8) {
-            action("Copy", shortcut: "⌘C", enabled: palette.hasShot) { palette.copyShot() }
+            action(
+                palette.markedCount > 0 ? "Copy \(palette.markedCount)" : "Copy",
+                shortcut: "⌘C",
+                enabled: palette.hasShot
+            ) { palette.copyShot() }
             action("Edit", shortcut: "↩", enabled: palette.hasShot) { palette.editShot() }
             Spacer(minLength: 12)
             Button { palette.toggleKeyHints() } label: {

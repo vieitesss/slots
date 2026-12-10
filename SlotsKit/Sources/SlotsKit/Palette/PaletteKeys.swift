@@ -10,6 +10,8 @@ public enum PaletteKey: Equatable, Sendable {
     case previous
     /// `↓`.
     case next
+    /// `Space`: marks the selected Shot, or takes its mark away.
+    case toggleMark
     /// `⌘↑` and `⌘↓`: the Shot moves one step towards the start (-1) or the end (+1) of its Slot.
     case reorder(Int)
     /// `⌫`.
@@ -41,6 +43,10 @@ public enum PaletteAction: Equatable, Sendable {
     case viewSlot(Int)
     /// Moves the selection towards the start or the end of the Slot, and stops at the ends.
     case select(Int)
+    /// Marks the selected Shot, or takes its mark away.
+    case toggleMark
+    /// `Esc` with marks on the stack: the marks go, and the panel stays.
+    case clearMarks
     /// Moves the selected Shot `step` places within its Slot, and stops at the ends.
     case reorderShot(Int)
     /// Deletes the selected Shot, undoable from the toast or with `⌘Z`.
@@ -71,7 +77,8 @@ public enum PaletteAction: Equatable, Sendable {
 }
 
 /// What the palette's keys turn on: whether the Comment is being typed in or a Slot renamed,
-/// whether Clear Slot is waiting for its answer, and what the viewed Slot holds.
+/// whether Clear Slot is waiting for its answer, what the viewed Slot holds, and whether Shots
+/// are marked.
 public struct PaletteKeyState: Equatable, Sendable {
     public var isCommentFocused = false
     /// A chip holds the rename field, so the panel's single keys are off (spec 24, story 99).
@@ -79,6 +86,8 @@ public struct PaletteKeyState: Equatable, Sendable {
     /// The Clear Slot confirmation is up, so nothing else answers (spec 24, story 100).
     public var isConfirmingClear = false
     public var hasShot = false
+    /// Whether Shots are marked in the stack, so `⌘C` copies them and `Esc` clears them first.
+    public var hasMarks = false
     public var canCopySlot = false
     /// Whether a deleted Shot is still waiting in the toast, so `⌘Z` has something to bring back.
     public var canUndoDelete = false
@@ -88,6 +97,7 @@ public struct PaletteKeyState: Equatable, Sendable {
         isRenaming: Bool = false,
         isConfirmingClear: Bool = false,
         hasShot: Bool = false,
+        hasMarks: Bool = false,
         canCopySlot: Bool = false,
         canUndoDelete: Bool = false
     ) {
@@ -95,6 +105,7 @@ public struct PaletteKeyState: Equatable, Sendable {
         self.isRenaming = isRenaming
         self.isConfirmingClear = isConfirmingClear
         self.hasShot = hasShot
+        self.hasMarks = hasMarks
         self.canCopySlot = canCopySlot
         self.canUndoDelete = canUndoDelete
     }
@@ -142,6 +153,8 @@ public enum PaletteKeyRules {
             return state.hasShot ? .select(-1) : .none
         case .next:
             return state.hasShot ? .select(1) : .none
+        case .toggleMark:
+            return state.hasShot ? .toggleMark : .none
         case .reorder(let step):
             return state.hasShot ? .reorderShot(step) : .none
         case .delete:
@@ -163,7 +176,9 @@ public enum PaletteKeyRules {
         case .keyHints:
             return .toggleKeyHints
         case .escape:
-            return .close
+            // The marks go before the panel does: they decide what Copy copies, so `Esc` puts
+            // them back first and a second `Esc` closes (spec 24, Palette, marks).
+            return state.hasMarks ? .clearMarks : .close
         case .tab:
             return state.hasShot ? .focusComment : .none
         case .leaveComment:
@@ -187,6 +202,7 @@ public enum PaletteKeyRules {
     public static let hints: [Hint] = [
         Hint(keys: "1–5", action: "View Slot"),
         Hint(keys: "↑↓", action: "Select Shot"),
+        Hint(keys: "Space", action: "Mark Shot"),
         Hint(keys: "⌘↑ ⌘↓", action: "Reorder"),
         Hint(keys: "↩", action: "Edit"),
         Hint(keys: "⌘C", action: "Copy"),

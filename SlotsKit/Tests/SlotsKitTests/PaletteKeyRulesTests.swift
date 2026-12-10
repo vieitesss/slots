@@ -71,6 +71,33 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.copySlot, PaletteKeyState(hasShot: false, canCopySlot: false)), .none)
     }
 
+    // MARK: - Marks
+
+    func testSpaceMarksTheSelectedShotAndNeedsOne() {
+        XCTAssertEqual(action(.toggleMark, browsing), .toggleMark)
+        XCTAssertEqual(action(.toggleMark, empty), .none)
+    }
+
+    /// While text has the keys a space is a space: the Comment field's, and the rename field's.
+    func testSpaceIsTextFieldWhileTypingOrRenaming() {
+        XCTAssertEqual(action(.toggleMark, typing), .none)
+        XCTAssertEqual(action(.toggleMark, renaming), .none)
+        XCTAssertEqual(action(.toggleMark, clearing), .none)
+    }
+
+    func testEscapeClearsTheMarksBeforeItCloses() {
+        let marked = PaletteKeyState(hasShot: true, hasMarks: true, canCopySlot: true)
+        XCTAssertEqual(action(.escape, marked), .clearMarks)
+        // The second Esc, with the marks gone, closes the panel as always.
+        XCTAssertEqual(action(.escape, PaletteKeyState(hasShot: true, canCopySlot: true)), .close)
+    }
+
+    func testCopyCopiesTheMarksAsReadilyAsTheShot() {
+        let marked = PaletteKeyState(hasShot: true, hasMarks: true, canCopySlot: true)
+        XCTAssertEqual(action(.copy, marked), .copyShot)
+        XCTAssertEqual(action(.copySlot, marked), .copySlot)
+    }
+
     // MARK: - Slot management
 
     func testTheCommandArrowsReorderTheShotOneStepAndNeedOne() {
@@ -105,7 +132,7 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.escape, renaming), .cancelRename)
         for key in [
             PaletteKey.slot(1), .previous, .next, .delete, .keyHints, .undo, .rename, .copy,
-            .tab, .leaveComment,
+            .tab, .leaveComment, .toggleMark,
         ] {
             XCTAssertEqual(action(key, renaming), .none, "\(key) belongs to the field")
         }
@@ -119,7 +146,7 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.escape, clearing), .cancelClearSlot)
         for key in [
             PaletteKey.slot(2), .previous, .next, .delete, .keyHints, .undo, .rename, .copy,
-            .copySlot, .tab,
+            .copySlot, .tab, .toggleMark,
         ] {
             XCTAssertEqual(action(key, clearing), .none, "\(key) waits for the confirmation")
         }
@@ -144,7 +171,7 @@ final class PaletteKeyRulesTests: XCTestCase {
     // MARK: - While the Comment is being typed in
 
     func testTheSingleKeyShortcutsAreTheFieldsWhileTyping() {
-        for key in [PaletteKey.slot(1), .slot(5), .previous, .next, .keyHints] {
+        for key in [PaletteKey.slot(1), .slot(5), .previous, .next, .keyHints, .toggleMark] {
             XCTAssertEqual(action(key, typing), .none, "\(key) belongs to the field")
         }
     }
@@ -191,7 +218,7 @@ final class PaletteKeyRulesTests: XCTestCase {
     func testTheHintsOverlayCarriesEveryPaletteKey() {
         XCTAssertEqual(
             PaletteKeyRules.hints.map(\.keys),
-            ["1–5", "↑↓", "⌘↑ ⌘↓", "↩", "⌘C", "⌘⇧C", "⌫", "⌘Z", "⌘R", "⌘,", "?", "Esc"]
+            ["1–5", "↑↓", "Space", "⌘↑ ⌘↓", "↩", "⌘C", "⌘⇧C", "⌫", "⌘Z", "⌘R", "⌘,", "?", "Esc"]
         )
     }
 }
