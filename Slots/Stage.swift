@@ -84,10 +84,8 @@ final class Stage {
             return super.performKeyEquivalent(with: event)
         }
 
-        /// Whether this key is the surface's to answer, or the focused view's: an input method
-        /// composing marked text — Japanese, Chinese, Korean, a dead key on a layout with accents —
-        /// owns every key until it commits, so `↩` in the Comment closes the composition, not the
-        /// panel (spec 24, Palette, keys). Both paths that offer the surface a key ask here.
+        /// An input method composing marked text owns every key until it commits, so `↩` in the
+        /// Comment closes the composition, not the panel.
         private func offersKeyToSurface(_ event: NSEvent) -> Bool {
             guard event.type == .keyDown else { return false }
             let isComposing = (firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
