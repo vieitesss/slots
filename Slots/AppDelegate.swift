@@ -94,9 +94,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         Task { [editor, palette] in
-            // An open editor holds the last typed Comment in its own pending write, and a
-            // Re-capture's old image until its session ends: both land before the quit's own
-            // write (spec 24, story 150). An open palette holds its Comment the same way.
             await editor?.finishForQuit()
             palette?.finishForQuit()
             do {

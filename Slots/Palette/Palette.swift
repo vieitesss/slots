@@ -292,8 +292,6 @@ final class Palette {
         stage.clear(owner)
     }
 
-    /// Quit with the panel still up: the Comment being typed lands now, in place of the write the
-    /// typing pause still owes, so the quit's own write finds it (spec 24, story 150).
     func finishForQuit() {
         writeComment()
     }
