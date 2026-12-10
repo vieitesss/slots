@@ -337,9 +337,9 @@ final class CaptureSession {
         }
     }
 
-    /// Ends the surface, then reads the frame after it. The stage is emptied and
-    /// transparent first, so no part of Slots is in the image. `rect` is where the
-    /// Shot came from, in AppKit's screen space.
+    /// Ends the surface, then reads the frame. The capture's filter leaves Slots'
+    /// own windows out of the image. `rect` is where the Shot came from, in
+    /// AppKit's screen space.
     private func capture(
         origin rect: NSRect,
         on screen: NSScreen?,
@@ -347,8 +347,6 @@ final class CaptureSession {
     ) {
         end()
         Task {
-            // One composited frame, so the emptied stage is really gone.
-            try? await Task.sleep(for: .milliseconds(50))
             do {
                 guard let captured = try await take() else {
                     finishRecapture(nil)

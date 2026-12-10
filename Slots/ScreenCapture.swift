@@ -68,14 +68,30 @@ enum ScreenCapture {
     }
 
     /// A region, or a whole screen, in AppKit's screen space.
+    ///
+    /// The filter leaves out Slots' own windows, so the image never shows the stage
+    /// while screen recorders and screen sharing still do.
     static func captured(region: NSRect) async throws -> Captured? {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let area = ScreenCoordinates.quartz(region)
+        guard let display = content.displays.first(where: {
+            $0.frame.contains(CGPoint(x: area.midX, y: area.midY))
+        }) else { return nil }
+        let own = ProcessInfo.processInfo.processIdentifier
+        let filter = SCContentFilter(
+            display: display,
+            excludingApplications: content.applications.filter { $0.processID == own },
+            exceptingWindows: []
+        )
         let configuration = SCScreenshotConfiguration()
         configuration.showsCursor = false
+        // Points from the display's own top left.
+        configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         let scale = scale(at: CGPoint(x: region.midX, y: region.midY))
         configuration.width = max(1, Int((region.width * scale).rounded()))
         configuration.height = max(1, Int((region.height * scale).rounded()))
         let output = try await SCScreenshotManager.captureScreenshot(
-            rect: ScreenCoordinates.quartz(region),
+            contentFilter: filter,
             configuration: configuration
         )
         guard let image = output.sdrImage else { return nil }

@@ -422,8 +422,6 @@ final class Stage {
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
         panel.ignoresMouseEvents = true
-        // Nothing the stage draws belongs in a screenshot, Slots' own included.
-        panel.sharingType = .none
         panel.alphaValue = 0
         panel.keyHandler = keyHandler
 

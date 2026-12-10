@@ -186,8 +186,6 @@ final class GrantFlow {
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        // The bar belongs to Slots, so it stays out of screenshots like the stage is.
-        panel.sharingType = .none
 
         let host = HostingView(rootView: AnyView(GrantBar(flow: self)))
         host.safeAreaRegions = []
