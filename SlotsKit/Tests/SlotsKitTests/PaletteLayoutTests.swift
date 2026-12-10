@@ -7,24 +7,11 @@ final class PaletteLayoutTests: XCTestCase {
     private let stack = PaletteStack()
     private var centre: CGPoint { stack.centre }
 
-    private let panelSize = CGSize(width: 672, height: 518)
-    private let menuBar: CGFloat = 25
-
-    private func expectedPanelFrame(on screen: PaletteScreen) -> CGRect {
-        CGRect(
-            x: (screen.frame.width - panelSize.width) / 2,
-            y: menuBar + ((screen.visible.height - panelSize.height) / 2).rounded(.up),
-            width: panelSize.width,
-            height: panelSize.height
-        )
-    }
-
     func testPanelIsCentredOnTheVisibleArea() {
         let screen = PaletteScreen(
             frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
             visible: CGRect(x: 0, y: 0, width: 1920, height: 1055)
         )
-        XCTAssertEqual(PaletteLayout.panelFrame(on: screen), expectedPanelFrame(on: screen))
         XCTAssertEqual(PaletteLayout.panelFrame(on: screen), CGRect(x: 624, y: 294, width: 672, height: 518))
     }
 
@@ -34,7 +21,7 @@ final class PaletteLayoutTests: XCTestCase {
             visible: CGRect(x: 1920, y: 0, width: 1280, height: 775)
         )
         let panel = PaletteLayout.panelFrame(on: screen)
-        XCTAssertEqual(panel, expectedPanelFrame(on: screen))
+        XCTAssertEqual(panel.minX, 304)
         XCTAssertEqual(panel.minY, 154)
     }
 

@@ -4,7 +4,6 @@ import ImageIO
 @testable import SlotsKit
 import UniformTypeIdentifiers
 
-/// The bytes of one decoded PNG, in RGBA, row 0 at the top.
 struct Bitmap {
     let width: Int
     let height: Int
