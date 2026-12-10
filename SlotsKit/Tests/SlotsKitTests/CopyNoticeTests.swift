@@ -2,7 +2,6 @@ import Testing
 
 @testable import SlotsKit
 
-/// The pill a copy leaves says whether it landed, and what landed (spec 24, Copy).
 struct CopyNoticeTests {
     @Test func aShotCopySaysTheImageIsCopied() {
         let notice = CopyTarget.image.notice(didCopy: true)

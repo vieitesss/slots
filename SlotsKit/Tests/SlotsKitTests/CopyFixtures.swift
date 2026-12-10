@@ -1,7 +1,6 @@
 import Foundation
 @testable import SlotsKit
 
-/// Writes `library.json` as the app does: five Slots, named ones with a name, each listing its Shots.
 func writeLibrary(
     in root: URL,
     slots: [(name: String?, shots: [Shot.ID])]

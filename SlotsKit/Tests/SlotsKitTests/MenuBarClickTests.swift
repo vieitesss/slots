@@ -2,8 +2,6 @@ import XCTest
 
 @testable import SlotsKit
 
-/// What one click on the Menu bar icon opens (spec 24, Menu bar icon): a left click opens the
-/// palette, a right click or a `⌃`-click opens the menu.
 final class MenuBarClickTests: XCTestCase {
     func testALeftClickOpensThePalette() {
         XCTAssertEqual(MenuBarClick(button: .left, controlHeld: false), .palette)

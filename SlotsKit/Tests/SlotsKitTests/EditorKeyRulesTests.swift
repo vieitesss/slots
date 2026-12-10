@@ -2,7 +2,6 @@ import Testing
 
 @testable import SlotsKit
 
-/// Which key does what in the editor, given the text it types into (spec 24, stories 41 and 68).
 @Suite("Editor key rules")
 struct EditorKeyRulesTests {
     private func action(_ key: EditorKey, _ state: EditorKeyState) -> EditorAction {
