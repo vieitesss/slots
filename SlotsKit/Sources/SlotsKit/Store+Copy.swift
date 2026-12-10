@@ -1,12 +1,6 @@
 import Dispatch
 import Foundation
 
-/// Copy, Copy Image, Copy Comment, Copy Slot, and Copy Slot Comments.
-///
-/// Every copy renders and writes its files away from the main actor, and waits for any re-render of
-/// the Shots it copies, so a copy never writes the image an edit just replaced. The files it writes
-/// are the ones drag-out gives: `copyFiles(for:)` and `copyFiles(forSlot:)` skip the pasteboard and
-/// change nothing else.
 extension Store {
     /// ⌘C on a Shot: the flattened image with its Comment band, or just the image with no Comment.
     public func copy(_ id: Shot.ID) async throws {
@@ -111,16 +105,11 @@ extension Store {
 
     private func write(_ jobs: [CopyJob]) async throws -> [ClipboardWriter.File] {
         guard !jobs.isEmpty else { return [] }
-        // Reading a Shot waits for its pending re-render, so the copy never writes what the render
-        // replaced. Only the Shots being copied are waited for.
         var inputs: [CopyRenderer.Input] = []
         for job in jobs {
             inputs.append(CopyRenderer.Input(png: try await flattenedPNG(for: job.shot.id), band: job.band))
         }
-        // The bytes are drawn before a file exists: a render that fails writes nothing.
         let pngs = try await CopyRenderer.pngs(for: inputs, ids: jobs.map(\.shot.id))
-        // The sweep and the writes run off the main actor, so a large Slot's copy never blocks the
-        // editor.
         let copies = self.copies
         let kept = clipboard.copiedFolders()
         let urls: [URL] = try await Task.detached(priority: .userInitiated) {

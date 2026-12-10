@@ -2,8 +2,6 @@ root := justfile_directory()
 dd := "/tmp/slots-dd-" + file_name(root) + "-release"
 app := dd / "Build/Products/Release/Slots.app"
 installed := "/Applications/Slots.app"
-# The installed copy's executable. A Debug run carries the same bundle id but runs from another
-# DerivedData folder under its own `-SlotsRoot`, so only this path is the installed app.
 installed_bin := installed + "/Contents/MacOS/Slots"
 # `pgrep -f` matches the whole command line as a regex: `.app`'s dot is escaped, and the pattern
 # ends at a path boundary so a clone under another folder never matches.
@@ -35,7 +33,6 @@ release_dd := "/tmp/slots-dd-" + file_name(root) + "-universal"
 release_app := release_dd / "Build/Products/Release/Slots.app"
 tap := "vieitesss/homebrew-tap"
 
-# Runs from a clean main that matches origin/main. The tap's Casks/slots.rb must already exist.
 # Publish MARKETING_VERSION as a universal zip on a GitHub release, and bump the tap's cask.
 release:
     #!/usr/bin/env bash
@@ -67,7 +64,6 @@ release:
     git push origin "$tag"
     gh release create "$tag" "$zip" --title "Slots $version" --generate-notes
 
-    # The cask lives in the tap; only its version and checksum change per release.
     tapdir=$(mktemp -d)
     trap 'rm -rf "$tapdir"' EXIT
     gh repo clone "{{tap}}" "$tapdir" -- --quiet

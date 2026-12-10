@@ -26,7 +26,6 @@ public final class EditSession {
         self.shotID = shot
         self.store = store
         self.undoManager = undoManager
-        // One step per model change, closed by `transition`, rather than one per run-loop event.
         undoManager.groupsByEvent = false
     }
 
@@ -57,7 +56,6 @@ public final class EditSession {
         guard store.library.pendingShot != shotID else { throw EditError.recaptureNeedsSavedShot(shotID) }
         guard var shot = store.shots[shotID] else { return }
         let before = shot
-        // The image gets a name of its own, so the one it replaces stays for the undo.
         shot.original = try store.writeOriginal(png, for: shotID)
         shot.pixelSize = pixelSize
         shot.scale = scale
@@ -92,7 +90,6 @@ public final class EditSession {
     public func end(_ end: End) async throws {
         undoManager.removeAllActions()
         try await store.flush()
-        // Only the session's own Shot is filed or discarded: another Shot's Preview is not this one.
         switch end {
         case .done(let slot) where store.library.pendingShot == shotID:
             try store.filePendingShot(into: slot)
@@ -106,7 +103,6 @@ public final class EditSession {
 
     private func transition(to next: Shot, undoingTo other: Shot, actionName: String) {
         store.updateShot(next)
-        // Undo runs from the main actor, where the store and this session live.
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { session in
             MainActor.assumeIsolated {

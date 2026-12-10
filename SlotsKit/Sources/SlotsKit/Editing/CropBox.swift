@@ -21,13 +21,10 @@ public enum CropBox {
     public enum Grip: Equatable, Sendable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
 
-        /// Whether the grip moves the box's left edge, which is the side a resize keeps still on
-        /// the other side of.
         public var isLeft: Bool {
             self == .topLeft || self == .left || self == .bottomLeft
         }
 
-        /// Whether the grip moves the box's top edge.
         public var isTop: Bool {
             self == .topLeft || self == .top || self == .topRight
         }
@@ -175,7 +172,6 @@ public enum CropBox {
         var maxX = max(anchor.x, point.x)
         var minY = min(anchor.y, point.y)
         var maxY = max(anchor.y, point.y)
-        // A drag too short to be a box grows away from the corner it started at.
         if maxX - minX < minimum.width {
             if point.x < anchor.x {
                 minX = anchor.x - minimum.width

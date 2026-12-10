@@ -102,7 +102,6 @@ extension CommentBand {
                 (source.isEmpty ? " " : source) as CFString,
                 attributes as CFDictionary
             ) else { continue }
-            // A blank line keeps the Comment's own spacing without drawing anything.
             if source.isEmpty {
                 lines.append(CTLineCreateWithAttributedString(attributed))
                 continue
@@ -111,7 +110,6 @@ extension CommentBand {
             let length = CFAttributedStringGetLength(attributed)
             var start = 0
             while start < length {
-                // A line too narrow for even one glyph still takes one: nothing is truncated.
                 let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(width)))
                 lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
                 start += count

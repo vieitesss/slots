@@ -76,7 +76,6 @@ public final class Store {
         self.shots = loadedShots
         self.library = library
 
-        // A Shot whose folder is gone leaves its Slot; a pending Shot with nothing on disk is stale.
         var cleaned = library
         cleaned.slots = library.slots.map { slot in
             var slot = slot
@@ -90,7 +89,6 @@ public final class Store {
             try commit(cleaned)
         }
 
-        // A Shot captured before a crash is still pending; file it into the Current Slot.
         if cleaned.pendingShot != nil {
             try filePendingShot()
         }
@@ -115,11 +113,9 @@ public final class Store {
             pixelSize: pixelSize,
             scale: scale
         )
-        // The Shot's folder is complete before `library.json` references it.
         try storage.createShot(shot, originalPNG: png)
 
         var next = library
-        // Only Discard loses a Shot: an earlier pending Shot is filed at once, at the top of the Slot.
         if let earlier = next.pendingShot, shots[earlier] != nil {
             next.slots[next.currentSlot - 1].shots.insert(earlier, at: 0)
         }
@@ -277,8 +273,6 @@ public final class Store {
         try commit(next)
         undoableDeletes[id] = nil
         shots[id] = record.shot
-        // The Shot is back, so its `shot.json` has to reach the disk again: a write that ran
-        // while it sat in the undo record found nothing to write.
         writes[id] = Task { [weak self] in
             await self?.scheduleShotWrite(id)
         }
