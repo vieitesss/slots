@@ -73,8 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
-        Task { [editor] in
+        Task { [editor, palette] in
             await editor?.finishForQuit()
+            palette?.finishForQuit()
             do {
                 try await store.flushForQuit()
             } catch {

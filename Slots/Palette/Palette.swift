@@ -188,6 +188,10 @@ final class Palette {
         stage.clear(owner)
     }
 
+    func finishForQuit() {
+        writeComment()
+    }
+
     private func evicted() {
         reset()
     }
