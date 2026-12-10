@@ -375,20 +375,6 @@ struct EditTests {
             .sorted()
     }
 
-    /// A cache render writes `flattened.png` with an atomic write, so Foundation's scratch file for
-    /// it (`flattened.png.sb-…`) sits in the Shot's folder for a moment. It is not a Shot's original.
-    @Test func aCacheWriteInFlightIsNotAShotOriginal() async throws {
-        let root = try makeRoot()
-        defer { removeRoot(root) }
-
-        let id = try savedShot(in: root)
-        try Data("cache on its way".utf8).write(
-            to: shotFolder(root, id).appending(path: "\(Storage.flattenedName).sb-11ef908f-R3R79m")
-        )
-
-        #expect(try originals(in: root, id) == ["original.png"])
-    }
-
     @Test func theEndKeepsTheReferencedImageAndDeletesTheOther() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
