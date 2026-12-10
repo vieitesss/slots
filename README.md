@@ -1,4 +1,16 @@
-# Slots
+<p align="center">
+  <img src="docs/assets/icon.png" alt="Slots app icon" width="128" height="128">
+</p>
+
+<h1 align="center">Slots</h1>
+
+<p align="center">
+  <a href="https://github.com/vieitesss/slots/releases/latest"><img src="https://img.shields.io/github/v/release/vieitesss/slots" alt="Latest release"></a>
+  <a href="https://github.com/vieitesss/homebrew-tap/blob/main/Casks/slots.rb"><img src="https://img.shields.io/badge/homebrew-vieitesss%2Ftap%2Fslots-FBB040?logo=homebrew&logoColor=white" alt="Homebrew cask"></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white" alt="Swift">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/vieitesss/slots" alt="MIT license"></a>
+</p>
 
 Slots is a macOS menu bar app for capturing screenshots, marking them up, commenting on them, and copying them into any agent chat.
 
