@@ -1,14 +1,12 @@
 import CoreGraphics
 import Foundation
 
-/// Draws a Copy's PNGs away from the main actor: the flattened image, its Comment band, then bytes.
 enum CopyRenderer {
     struct Input: Sendable {
         let png: Data
         let band: CommentBand?
     }
 
-    /// The PNG bytes of every file, in the order given, or the Shot it failed on.
     static func pngs(for inputs: [Input], ids: [Shot.ID]) async throws -> [Data] {
         try await Task.detached(priority: .userInitiated) {
             try draw(inputs, ids: ids)

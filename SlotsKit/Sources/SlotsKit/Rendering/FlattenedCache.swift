@@ -1,21 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// Every Shot's `flattened.png`, rendered away from the main actor.
-///
-/// One render runs per cache file at a time, so a Copy that arrives while a Shot is being
-/// re-rendered waits for that render instead of reading the file the edit is about to replace.
 actor FlattenedCache {
     static let shared = FlattenedCache()
 
     enum Seam: Sendable {
-        /// A render has its bytes and is about to write them to the cache file.
         case rendered
-        /// A forced call has replaced the render it found and is about to wait for the new one.
         case superseded
     }
 
-    /// The cache file's name inside a Shot's folder. `Storage` owns the folder layout.
     static let fileName = Storage.flattenedName
     private static let shotFileName = "shot.json"
 
@@ -27,8 +20,6 @@ actor FlattenedCache {
     private var renders: [URL: Render] = [:]
     private var seam: (url: URL, hold: @Sendable (Seam, URL) async -> Void)?
 
-    /// Holds the cache at each `Seam` for one cache file, so a test's hold never reaches another
-    /// Store's render. The app never holds the cache.
     func holdSeam(for url: URL, _ hold: @escaping @Sendable (Seam, URL) async -> Void) {
         seam = (url.standardizedFileURL, hold)
     }
@@ -42,10 +33,6 @@ actor FlattenedCache {
         return seam.hold
     }
 
-    /// The Shot's cache bytes, rendering them first if the file is missing or out of date.
-    ///
-    /// `force` is for a change that has not reached disk yet: a render that was already running
-    /// saw the Shot before that change, so another one has to follow it.
     func png(for shot: Shot, in folder: URL, force: Bool = false) async throws -> Data {
         let url = folder.appending(path: Self.fileName)
         let running = renders[url]
@@ -80,7 +67,6 @@ actor FlattenedCache {
         }
     }
 
-    /// A render that is no longer the current one for its file leaves it alone.
     private func forget(_ render: Render, at url: URL) {
         if renders[url]?.id == render.id {
             renders[url] = nil

@@ -1,7 +1,6 @@
 import Foundation
 
 struct CopyFiles: Sendable {
-    /// A folder nobody pasted for this long goes, on launch and on every copy.
     static let lifetime: TimeInterval = 24 * 60 * 60
 
     let root: URL
@@ -20,10 +19,6 @@ struct CopyFiles: Sendable {
         return folder
     }
 
-    /// Writes one copy's PNGs into a folder of their own, sweeping old folders first.
-    ///
-    /// Plain file work the Store runs off the main actor, so a large Slot's copy never blocks the
-    /// editor.
     func write(_ files: [(name: String, png: Data)], keeping kept: Set<URL>) throws -> [URL] {
         try removeOldFolders(keeping: kept)
         let folder = try makeFolder()
@@ -34,7 +29,6 @@ struct CopyFiles: Sendable {
         }
     }
 
-    /// Deletes every copy folder older than `lifetime`, except the ones the clipboard holds.
     func removeOldFolders(keeping kept: Set<URL>) throws {
         let manager = FileManager.default
         let folders = (try? manager.contentsOfDirectory(

@@ -37,7 +37,6 @@ extension Store {
         }
     }
 
-    /// Drops a finished refresh, unless a newer one for the same Shot has replaced it.
     private func forgetRefresh(_ refresh: Task<Void, Never>, for id: Shot.ID) {
         if refreshes[id] == refresh { refreshes[id] = nil }
     }

@@ -74,7 +74,6 @@ extension Store {
         let band: CommentBand?
         let fileName: String
 
-        /// A Shot without a Comment still gets its label, so the paste keeps the Slot's order.
         static func band(for shot: Shot, label: String?) -> CommentBand? {
             if shot.hasComment { return CommentBand(text: shot.comment, label: label) }
             return label.map { CommentBand(text: "", label: $0) }
@@ -110,7 +109,6 @@ extension Store {
         return try await write(jobs)
     }
 
-    /// The PNG files, written to a folder of their own under the Caches root.
     private func write(_ jobs: [CopyJob]) async throws -> [ClipboardWriter.File] {
         guard !jobs.isEmpty else { return [] }
         // Reading a Shot waits for its pending re-render, so the copy never writes what the render
@@ -134,7 +132,6 @@ extension Store {
         return zip(urls, pngs).map { ClipboardWriter.File(url: $0, png: $1) }
     }
 
-    /// The pending Shot is in no Slot yet, so it copies as the next Shot of the Current Slot.
     private func place(of id: Shot.ID) -> (slot: Int, position: Int) {
         let slot = slotHolding(id) ?? library.currentSlot
         let ordered = self.slot(at: slot).shots

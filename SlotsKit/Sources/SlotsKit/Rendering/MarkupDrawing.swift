@@ -1,7 +1,6 @@
 import CoreGraphics
 import CoreText
 
-/// The highlighter is translucent so what it covers stays readable.
 private let highlighterAlpha: CGFloat = 0.4
 private let labelCornerRadius: CGFloat = 4
 private let labelPadding: CGFloat = 4

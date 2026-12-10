@@ -23,10 +23,6 @@ public final class Store {
         )
     }
 
-    /// Where a Store's Copies go.
-    ///
-    /// A Store given a root writes nothing outside it, so a test's copies never land in the
-    /// Caches folder the app uses.
     static func cachesRoot(beside root: URL?) -> URL {
         root?.appending(path: "Caches", directoryHint: .isDirectory) ?? defaultCaches
     }
@@ -38,12 +34,8 @@ public final class Store {
     @ObservationIgnored let copies: CopyFiles
     @ObservationIgnored let clipboard: ClipboardWriter
     @ObservationIgnored private let writer: FileWriter
-    /// The refresh still running for a Shot, so a read waits for it instead of the render it replaced.
     @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
-    /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
     @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
-    /// The hand-over of each Shot edit to the background writer, so `flush()` writes what an edit
-    /// just scheduled instead of racing the hop.
     @ObservationIgnored private var writes: [Shot.ID: Task<Void, Never>] = [:]
 
     private struct Deleted {
@@ -198,8 +190,6 @@ public final class Store {
         await writer.schedule(storage.shotURL(id), data: data)
     }
 
-    /// The Shot's `shot.json` as it stands at write time. A Shot the Store no longer holds has
-    /// nothing to write, so Discard, Delete and Clear Slot never bring its folder back.
     private func shotJSONForWrite(_ id: Shot.ID) -> Data? {
         guard let shot = shots[id] else { return nil }
         return try? storage.shotJSON(shot)
@@ -348,7 +338,6 @@ public final class Store {
         await writer.schedule(url, data: data)
     }
 
-    /// Waits for every edit's write to reach the background writer, so the flush that follows has it.
     private func settleWrites() async {
         while writes.isEmpty == false {
             let pending = writes

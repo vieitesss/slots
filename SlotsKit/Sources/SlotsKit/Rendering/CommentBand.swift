@@ -16,17 +16,13 @@ public struct CommentBand: Sendable, Equatable {
 }
 
 extension CommentBand {
-    /// The narrowest band a Copy draws; a narrower image is centred on it.
     static let minimumWidth: CGFloat = 800
     static let minimumFontSize: CGFloat = 32
     static let fontDivisor: CGFloat = 48
 
-    /// Near-black on a light background, whatever the system appearance.
     private static let ink = CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
     private static let paper = CGColor(srgbRed: 0.98, green: 0.98, blue: 0.97, alpha: 1)
 
-    /// Whether there is anything to draw: a Comment of only whitespace is no Comment, and a label
-    /// alone is a band, so a Shot without a Comment still shows where it sits.
     var hasContent: Bool {
         label != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -36,7 +32,6 @@ extension CommentBand {
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : label + "\n" + text
     }
 
-    /// The image with the band drawn below it, at the image's own pixel resolution.
     func drawn(below image: CGImage) -> CGImage? {
         let imageWidth = CGFloat(image.width)
         let imageHeight = CGFloat(image.height)
@@ -94,7 +89,6 @@ extension CommentBand {
         (CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)).rounded(.up)
     }
 
-    /// The Comment as drawn lines: its own line breaks kept, each long line wrapped, none truncated.
     private static func lines(_ text: String, font: CTFont, wrapping width: CGFloat) -> [CTLine] {
         let attributes: [CFString: Any] = [
             kCTFontAttributeName: font,

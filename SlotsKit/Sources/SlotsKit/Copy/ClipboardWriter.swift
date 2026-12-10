@@ -1,9 +1,6 @@
 import AppKit
 import Foundation
 
-/// Writes a Copy to a pasteboard: one item per file, each a file URL and its PNG bytes.
-///
-/// Image copies carry no text: a paste target that takes both would show the Comment twice.
 struct ClipboardWriter {
     struct File: Sendable {
         let url: URL
@@ -16,7 +13,6 @@ struct ClipboardWriter {
         self.pasteboard = pasteboard
     }
 
-    /// One item per file: `public.file-url` to the temp PNG, and the same PNG as `public.png`.
     @discardableResult
     func write(files: [File]) -> Bool {
         pasteboard.clearContents()
@@ -30,7 +26,6 @@ struct ClipboardWriter {
         return pasteboard.setString(text, forType: .string)
     }
 
-    /// The folders the file URLs on the pasteboard live in, so no Copy deletes them.
     func copiedFolders() -> Set<URL> {
         var folders: Set<URL> = []
         for item in pasteboard.pasteboardItems ?? [] {

@@ -19,7 +19,6 @@ struct Storage: Sendable {
         shotDirectory(id).appending(path: "shot.json")
     }
 
-    /// The library on disk, or `nil` on a first run.
     func loadLibrary() throws -> Library? {
         guard let data = try read(libraryURL) else { return nil }
         try checkVersion(of: data, file: "library.json")
@@ -40,10 +39,6 @@ struct Storage: Sendable {
         return try Documents.decoder.decode(Documents.ShotDocument.self, from: data).shot()
     }
 
-    /// Writes the Shot's folder completely: the image first, then `shot.json`.
-    ///
-    /// The caller writes `library.json` only after this returns, so the index never points at a
-    /// half-written Shot.
     func createShot(_ shot: Shot, originalPNG: Data) throws {
         let folder = shotDirectory(shot.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -64,8 +59,6 @@ struct Storage: Sendable {
         FileManager.default.fileExists(atPath: shotDirectory(id).path)
     }
 
-    /// Deletes Shot folders the index does not reference, and image files inside a Shot folder
-    /// that its `shot.json` does not reference.
     func cleanUp(referenced: Set<Shot.ID>, shots: [Shot.ID: Shot]) throws {
         guard let folders = try? FileManager.default.contentsOfDirectory(atPath: shotsDirectory.path) else { return }
         for folder in folders {

@@ -1,10 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// The versioned shapes of the two JSON files on disk, and the only place that knows how an
-/// older file maps forward.
 enum Documents {
-    /// The version this build writes. Bump it only with a migration in `library()` / `shot()`.
     static let currentVersion = 1
 
     struct LibraryDocument: Codable {
@@ -46,7 +43,6 @@ enum Documents {
         var pixelSize: CGSize
         var scale: CGFloat
         var crop: CGRect?
-        /// Optional only so a v0 file, which stored neither Markup nor Comment, still decodes.
         var markup: Markup?
         var comment: String?
 
@@ -81,7 +77,6 @@ enum Documents {
         }
     }
 
-    /// Reads just the `version` of a file, so a newer one is refused before its shape is parsed.
     struct VersionProbe: Decodable {
         var version: Int
     }

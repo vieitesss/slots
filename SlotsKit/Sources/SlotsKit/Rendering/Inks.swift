@@ -28,7 +28,6 @@ extension Ink {
 }
 
 extension Weight {
-    /// How thick a stroke is drawn, in image points.
     var strokeWidth: CGFloat {
         switch self {
         case .thin: 2

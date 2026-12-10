@@ -61,9 +61,6 @@ public enum CropBox {
         return box.contains(point) ? .move : .newBox
     }
 
-    /// The corner `point` is within `grab` of, in both directions. The nearest of them takes the
-    /// press, so a box smaller than its grab squares answers with the corner under the pointer
-    /// rather than with whichever corner comes first.
     private static func corner(at point: CGPoint, of box: CGRect, grab: CGFloat) -> Grip? {
         let corners: [(Grip, CGPoint)] = [
             (.topLeft, CGPoint(x: box.minX, y: box.minY)),
@@ -78,8 +75,6 @@ public enum CropBox {
             .0
     }
 
-    /// The edge `point` is within `grab` of, along the side's whole length. As with the corners, the
-    /// nearest edge takes the press.
     private static func edge(at point: CGPoint, of box: CGRect, grab: CGFloat) -> Grip? {
         let spansX = (box.minX - grab)...(box.maxX + grab)
         let spansY = (box.minY - grab)...(box.maxY + grab)
@@ -104,7 +99,6 @@ public enum CropBox {
         return constrained(edges.rect, in: image)
     }
 
-    /// A box as its four sides, so a drag moves the side it holds and leaves the others.
     private struct Edges {
         var minX: CGFloat
         var maxX: CGFloat
@@ -147,8 +141,6 @@ public enum CropBox {
             }
         }
 
-        /// A box too small grows on the grip's side, so the pointer stops and the side across
-        /// from it holds still.
         mutating func growToMinimum(_ minimum: CGSize, from grip: Grip) {
             if maxX - minX < minimum.width {
                 if grip.isLeft {
@@ -212,8 +204,6 @@ public enum CropBox {
         return box
     }
 
-    /// `point` pulled onto the image, which is where every drag ends: the box never holds a part of
-    /// the image that is not there.
     private static func clamped(_ point: CGPoint, in image: CGRect) -> CGPoint {
         CGPoint(
             x: min(max(point.x, image.minX), image.maxX),
