@@ -99,16 +99,10 @@ enum SystemSettings {
         return largest.map(ScreenCoordinates.appKit)
     }
 
-    // MARK: - Bringing it forward
-
     private static func bringToFront(_ pane: Pane) async {
         try? await Task.sleep(for: appearDelay)
-        // A cancelled task stops before it touches System Settings, which the flow that
-        // replaced it is now handling.
         guard !Task.isCancelled else { return }
         guard AXIsProcessTrusted() else {
-            // No Accessibility, so the window cannot be moved into view: quit it and
-            // reopen the pane, which puts it in front at its last saved frame.
             running()?.terminate()
             // The reopen waits for the old process to be gone. `open` for an app that is
             // still quitting is refused, and a refused reopen leaves the user with no

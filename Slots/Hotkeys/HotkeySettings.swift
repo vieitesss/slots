@@ -28,7 +28,6 @@ final class HotkeySettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        // A binding no longer readable falls back to the default instead of stopping launch.
         if case .hotkey(let hotkey)? = Self.saved(.capture, in: defaults) {
             capture = hotkey
         } else {

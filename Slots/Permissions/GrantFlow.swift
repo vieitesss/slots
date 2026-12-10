@@ -98,8 +98,6 @@ final class GrantFlow {
         Task { await flow.begin() }
     }
 
-    // MARK: - States
-
     /// The headline the bar shows for its state.
     var title: String {
         switch state {
@@ -135,7 +133,6 @@ final class GrantFlow {
 
     /// The `×`, and the end of a granted bar.
     func close() {
-        // Nothing the bar set in motion may reopen System Settings after it is gone.
         SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil
@@ -151,13 +148,10 @@ final class GrantFlow {
         }
     }
 
-    // MARK: - Showing
-
     /// Reads the permission once before drawing anything, so an Allow… that the user
     /// had already satisfied never flashes a bar.
     private func begin() async {
         await permissions.refresh()
-        // A second Allow… may have replaced this flow while the reading ran.
         guard Self.current === self else { return }
         guard !permission.isOn(in: permissions) else {
             onGranted?()
@@ -220,7 +214,6 @@ final class GrantFlow {
         } else {
             origin = CGPoint(x: visible.maxX - size.width, y: visible.maxY - Self.topInset - size.height)
         }
-        // Whatever the window did, the bar stays on the screen.
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
         panel.setFrame(NSRect(origin: origin, size: size), display: false)
@@ -234,12 +227,9 @@ final class GrantFlow {
         return NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
     }
 
-    // MARK: - Watching
-
     private func startClock() {
         clock?.invalidate()
         let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
-            // The run loop runs this on the main thread, which is where a tick belongs.
             MainActor.assumeIsolated { self?.pulse() }
         }
         // Common modes, so the bar keeps following the window during a drag.
@@ -269,8 +259,6 @@ final class GrantFlow {
                     return
                 }
             }
-            // With no window to sit beside, the bar waits at the screen edge: a
-            // minimised System Settings is still the app the user is granting to.
             place()
             if state == .checking, let droppedAt, Date.now.timeIntervalSince(droppedAt) >= Self.patience {
                 state = .notShowingUp
@@ -281,8 +269,6 @@ final class GrantFlow {
     private func granted() {
         guard state != .granted else { return }
         state = .granted
-        // The permission is on, so no reopen is owed any more: the user may quit System
-        // Settings whenever they like.
         SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil

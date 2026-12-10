@@ -41,10 +41,7 @@ struct HotkeyRecorder: View {
                     .frame(maxWidth: 220, alignment: .trailing)
             }
         }
-        // A recorder left listening while its window goes away would keep the Hotkeys
-        // down for the rest of the session.
         .onDisappear { stop() }
-        // The keys belong to whatever the user switched to, so a recording ends there.
         .onChange(of: controlActiveState) { _, state in
             guard state != .key else { return }
             stop()
@@ -90,8 +87,6 @@ struct HotkeyRecorder: View {
         .help(isRecording ? "Press the shortcut, or Esc to cancel." : "Click to record a new shortcut.")
     }
 
-    // MARK: - Recording
-
     private func begin() {
         guard recording == nil else { return }
         hint = nil
@@ -124,8 +119,6 @@ struct HotkeyRecorder: View {
         }
         recording = nil
         removeMonitor()
-        // The binding is saved while the Hotkeys are still down, and they come back on
-        // it: nothing fires between the press and the resume.
         hint = hotkeys.rebind(action, to: hotkey)
         hotkeys.resume()
     }
@@ -148,8 +141,6 @@ struct HotkeyRecorder: View {
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
     }
-
-    // MARK: - Reading a press
 
     /// The shortcut an event stands for: its virtual key code, what presses it, and
     /// the modifiers held with it.

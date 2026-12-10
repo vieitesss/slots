@@ -69,9 +69,6 @@ final class CaptureSession {
             cancel()
             return
         }
-        // A normal trigger is not a Re-capture: an answer still pending from one is dropped
-        // here, so this capture files a Shot rather than being handed to an editor that may
-        // already be gone (spec 24, Re-capture).
         finishRecapture(nil)
         captureOncePermitted()
     }
@@ -79,8 +76,6 @@ final class CaptureSession {
     /// Starts the capture, reading the permission again first when the last reading said no.
     private func captureOncePermitted() {
         guard permissions.screenRecording else {
-            // The reading is a moment old at worst, but a permission granted since it
-            // was taken must not be refused: read it again before saying no.
             permissionReads += 1
             let reading = permissionReads
             Task {
@@ -88,11 +83,8 @@ final class CaptureSession {
                 // A trigger, or a surface that took the stage, ended this flow while the
                 // reading ran: its answer belongs to nobody (issue #25).
                 guard reading == permissionReads else { return }
-                // A capture, or the panel, may have started while the reading ran.
                 guard !isCapturing, !isMissingScreenRecording else { return }
                 if permissions.screenRecording {
-                    // Granted in System Settings since the last reading: this trigger is
-                    // the one the user meant to capture with, so capture.
                     beginCapture()
                 } else {
                     presentMissingScreenRecording()
@@ -157,8 +149,6 @@ final class CaptureSession {
         finishRecapture(nil)
     }
 
-    // MARK: - Missing Screen Recording
-
     /// Capture without Screen Recording: a panel that says why, on the pointer's
     /// screen. The palette, browsing, and copying are untouched, which is what "your
     /// saved Shots still work" means.
@@ -186,7 +176,6 @@ final class CaptureSession {
         isMissingScreenRecording = false
         missingDisplay = nil
         stage.clear(owner)
-        // A Re-capture that stops at the panel took nothing either.
         finishRecapture(nil)
     }
 
@@ -213,8 +202,6 @@ final class CaptureSession {
             return false
         }
     }
-
-    // MARK: - Pointer
 
     func pointerMoved(to point: CGPoint) {
         follow(point)
@@ -259,8 +246,6 @@ final class CaptureSession {
         dragOrigin = nil
         dragScreen = nil
 
-        // A click takes the window under the pointer, and window mode takes it
-        // however far the pointer travelled.
         if isClick || isWindowMode {
             capture(windowAt: point)
         } else if let selection {
@@ -284,12 +269,9 @@ final class CaptureSession {
         return rect.width >= 1 && rect.height >= 1 ? rect : nil
     }
 
-    // MARK: - Keys
-
     /// Keys the capture claims before the responder chain: `Space`, `F`, `↩`, and
     /// `Esc`. Modified keys belong to the system and to Slots' menus.
     private func handleKey(_ event: NSEvent) -> Bool {
-        // Caps lock is not a modifier here: it must not stop `Space` or `Esc`.
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
@@ -325,8 +307,6 @@ final class CaptureSession {
         }
     }
 
-    // MARK: - Capture
-
     private func capture(windowAt point: CGPoint) {
         guard let target = ScreenCapture.target(at: ScreenCoordinates.quartz(point)) else {
             cancel()
@@ -352,8 +332,6 @@ final class CaptureSession {
                     finishRecapture(nil)
                     return
                 }
-                // Re-capture's image belongs to the Shot its editor already has, and files
-                // nothing.
                 if recapture != nil {
                     finishRecapture(captured)
                     return

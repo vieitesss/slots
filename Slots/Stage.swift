@@ -124,9 +124,7 @@ final class Stage {
     /// Whether the presented surface takes the mouse from the app underneath. Only a
     /// surface drawn over the whole screen, like capture, does.
     private var takesMouse = true
-    /// The screen the copy's pill is up on, from the copy until the pill is gone.
     private var noticeScreen: CGDirectDisplayID?
-    /// The pill's countdown and fade-out; a new copy replaces it.
     private var noticeTask: Task<Void, Never>?
     private var screenObserver: (any NSObjectProtocol)?
 
@@ -193,8 +191,6 @@ final class Stage {
         scope: Scope,
         takesMouse: Bool
     ) {
-        // A surface arriving takes the screen: the pill an earlier copy left goes at once, so it
-        // never lands in a capture (spec 24, Copy).
         endNoticeAtOnce()
         let replaced = ownership.claim(owner)
         self.keyHandler = keyHandler
@@ -272,7 +268,6 @@ final class Stage {
             surface.host.rootView = AnyView(EmptyView())
             surface.panel.keyHandler = nil
             surface.panel.becomesKeyOnlyIfNeeded = false
-            // A pill up is still something to draw, so the panel stays on screen for it.
             updatePanelAlpha(for: surface)
             surface.panel.ignoresMouseEvents = true
             surface.panel.resignKey()
@@ -294,8 +289,6 @@ final class Stage {
     /// Motion is off (spec 24, Copy).
     func showCopyNotice(_ notice: CopyNotice, on screen: NSScreen?) {
         guard let screen else { return }
-        // The pill is no surface's content, so it waits for no `present`: the surfaces are made
-        // here when a copy lands first, and the one that says the line comes front for it.
         sync()
         noticeTask?.cancel()
         noticeScreen = screen.displayID
@@ -434,7 +427,6 @@ final class Stage {
         pill.autoresizingMask = [.width, .height]
         pill.frame = host.frame
         pill.alphaValue = 0
-        // Two layers in one window: the surface's content, and the pill that outlives it.
         let container = NSView(frame: host.frame)
         container.addSubview(host)
         container.addSubview(pill)

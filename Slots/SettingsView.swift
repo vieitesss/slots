@@ -37,8 +37,6 @@ struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 420, height: 360)
-        // Permissions only move on a read, and Settings is where the user comes back to
-        // after granting in System Settings.
         .task { await permissions.refresh() }
     }
 

@@ -36,7 +36,6 @@ struct SlotsApp: App {
             WelcomeView()
         }
         .defaultLaunchBehavior(.suppressed)
-        // The card is its own chrome: the glass fills the window.
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         // Centred on screen every open, rather than where it was last dragged (story 132).

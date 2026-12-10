@@ -30,7 +30,6 @@ final class WelcomeCollapse {
     let flight: MorphFlight
     /// How far along the flight the card is: 0 where it starts, 1 in the icon.
     var progress: CGFloat = 0
-    /// The card, gone by the time it lands.
     var opacity: CGFloat = 1
     /// Whether the flight is over: it landed, or another surface took the stage.
     private var isOver = false
@@ -65,7 +64,6 @@ final class WelcomeCollapse {
             ),
             stage: stage
         )
-        // The window goes first, so only one card is ever on screen.
         card.orderOut(nil)
         stage.present(collapse.owner, on: screen) { _ in
             AnyView(WelcomeFlightCard(collapse: collapse))
@@ -158,7 +156,6 @@ struct WelcomeFlightCard: View {
                 )
         }
         .opacity(collapse.opacity)
-        // A card on its way is not something to click.
         .allowsHitTesting(false)
     }
 }

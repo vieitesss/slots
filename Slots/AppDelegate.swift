@@ -14,7 +14,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
     private var isShowingTray = false
-    /// The pending end of the tray glyph, cancelled when a new file replaces it.
     private var trayGlyph: Task<Void, Never>?
     private var hotkeys: Hotkeys?
     /// The pending click, while it awaits the permission read that builds the menu.
@@ -31,20 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         captureSession = CaptureSession(store: store, stage: stage)
         let preview = Preview(store: store, stage: stage)
-        // A filed Shot flies into the Menu bar icon, which is the status item.
         preview.iconFrame = { [weak self] in self?.iconFrame }
-        // Done collapses the welcome card into the same icon, on the same Stage, and the
-        // icon holds its tray glyph while the card lands.
         WelcomeWindow.iconFrame = { [weak self] in self?.iconFrame }
         WelcomeWindow.stage = stage
         WelcomeWindow.onFiling = { [weak self] in self?.showTrayGlyph() }
         preview.onFiling = { [weak self] in self?.showTrayGlyph() }
-        // A click on the Preview's image or its Comment button hands the Shot to the editor,
-        // starting from where the card and its Shot are.
         preview.onOpenEditor = { [weak self] shot, handover, focusingComment in
             self?.openEditor(shot, from: handover, focusingComment: focusingComment)
         }
-        // A capture ends at the Preview, which files or discards what it shows.
         captureSession?.onCaptured = { [weak preview] shot, origin in
             preview?.show(shot, from: origin)
         }
@@ -63,17 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.start()
         self.hotkeys = hotkeys
         palette = Palette(store: store, stage: stage, hotkeys: hotkeys)
-        // `↩` in the palette opens the Shot in the editor, which flies in from the large view.
         palette?.onOpenEditor = { [weak self] shot, handover in
             self?.openEditor(shot, from: handover)
         }
-        // A click on the icon is Slots' own: the palette reads the icon's rect so that click
-        // toggles it rather than counting as an outside click that closes it.
         palette?.menuBarIconFrame = { [weak self] in self?.iconButtonFrame }
 
-        // Permissions only move on a read, so the moments they can have moved are the
-        // moments Slots reads again. No timer: another app coming to the front covers a
-        // grant made in System Settings, and the dot follows it.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -82,9 +69,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await Permissions.shared.refresh() }
         }
 
-        // A launch without the welcome flag shows the card, which is also what a "Quit &
-        // Reopen" during setup runs into. Deferred one turn so the SwiftUI scenes have
-        // their openers.
         Task { @MainActor in
             guard !WelcomeState.isFinished else { return }
             WelcomeWindow.open()
@@ -101,7 +85,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try await store.flushForQuit()
             } catch {
-                // A failed write must not trap the app open: report it and quit.
                 FileHandle.standardError.write(Data("Slots could not write on quit: \(error)\n".utf8))
             }
             sender.reply(toApplicationShouldTerminate: true)
@@ -133,8 +116,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showCurrentSlot(_ slot: Int, needsAttention: Bool) {
-        // The tray glyph holds the icon while a filed Shot settles into it, and comes back
-        // here when it ends.
         guard !isShowingTray else { return }
         statusItem?.button?.image = MenuBarIcon.slot(slot, needsAttention: needsAttention)
     }
@@ -154,7 +135,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows a tray glyph while a filed Shot lands, then puts the Current Slot back, so
     /// the Shot visibly goes somewhere.
     private func showTrayGlyph() {
-        // A second file restarts the 0.6 s: the glyph stays up from the latest one.
         trayGlyph?.cancel()
         isShowingTray = true
         statusItem?.button?.image = MenuBarIcon.tray(
@@ -186,16 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button: button,
             controlHeld: event.modifierFlags.contains(.control)
         )
-        // One click is pending at a time: a second one while the menu's read is in flight is
-        // dropped, so two menus can never queue one behind the other.
         guard clickTask == nil else { return }
-        // A click is one of the moments Slots reads the permissions again, so the dot follows a
-        // grant the user just made. The menu waits for that read, so it never offers to allow a
-        // permission that is already on; the palette does not depend on it, so its click acts
-        // now and the dot follows in its own time.
         guard click == .menu else {
             Task { await Permissions.shared.refresh() }
-            // The palette opens on the screen whose menu bar was clicked: the pointer is on it.
             palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
             return
         }
@@ -230,8 +203,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // Without Screen Recording every capture would fail, so the way to grant it sits
-        // above Capture, which is the one thing the grant is for.
         if !Permissions.shared.screenRecording {
             let allow = NSMenuItem(
                 title: "Allow Screen Recording…",
@@ -243,10 +214,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
         }
 
-        // The right-click Capture item is the fallback while the Capture Hotkey is
-        // in use by another app, and the open menu's way back to the Hotkey's own action: the
-        // Hotkeys stand down while the menu tracks, so each item carries its binding as the key
-        // equivalent the menu answers to.
         let capture = NSMenuItem(
             title: "Capture",
             action: #selector(startCapture(_:)),
@@ -284,8 +251,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A Hotkey or the Capture item pressed while the editor is open acts as Done first,
         // so switching tasks never loses an edit (spec 24, story 45).
         finishEditor()
-        // A capture replaces the Preview: the Shot it shows is filed at once, with no
-        // flight, so the capture starts over an empty stage and never loses a Shot.
         preview?.fileAtOnce()
         captureSession?.start()
     }
@@ -309,8 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A running capture ends the way Esc would: a permission reading still in flight is
         // dropped instead of drawing over what follows (issue #25).
         captureSession?.cancel()
-        // The palette goes where the pointer is, and it takes the stage: anything the two above
-        // left mid-flight is evicted rather than drawn over (spec 24, story 84).
         palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
     }
 
@@ -327,7 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.iconFrame = { [weak self] in self?.iconFrame }
         editor.onFiling = { [weak self] in self?.showTrayGlyph() }
         editor.onEnd = { [weak self] in self?.editor = nil }
-        // Re-capture runs the Capture session's own flow and hands the image back to the editor.
         editor.captureAgain = { [weak self] result in
             self?.captureSession?.startRecapture(result)
         }

@@ -58,8 +58,6 @@ struct PreviewCard: View {
         .frame(width: screen.frame.width, height: screen.frame.height)
     }
 
-    // MARK: - Surfaces
-
     /// The glass the Shot sits on. It fades in around the Shot as it arrives, travels with
     /// it, and shrinks into the Menu bar icon when the Shot is filed.
     private var glass: some View {
@@ -185,8 +183,6 @@ struct PreviewCard: View {
         }
         .help("File into Slot \(slot)")
     }
-
-    // MARK: - Flights
 
     /// Where the card rests, in this stage's coordinates: the top-left of the screen the
     /// Shot came from is (0, 0) and y grows down.

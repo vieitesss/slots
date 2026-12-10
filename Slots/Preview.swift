@@ -25,7 +25,6 @@ final class Preview {
     static let size = PreviewCard.size
     /// How far the card sits from the screen's visible top-right corner.
     static let margin = PreviewCard.margin
-    /// The countdown is fixed in v1.
     static let duration: TimeInterval = 5
     /// How often the countdown advances and the pointer is read.
     static let tick: TimeInterval = 1 / 30
@@ -44,7 +43,6 @@ final class Preview {
         case discarding
     }
 
-    /// The Shot the card shows, while it shows one.
     private(set) var shot: Shot.ID?
     /// The screen and rect the Shot came from, which is where its flight starts.
     private(set) var origin: PreviewOrigin?
@@ -85,15 +83,10 @@ final class Preview {
     private let owner = Stage.Owner()
     private let hotkeys = PreviewHotkeys()
     private var timer: Timer?
-    /// Whether a copy is on its way: a second Copy waits for the first one, because
-    /// two copies of the same Shot cannot both be the one that files it.
     private var isCopying = false
     private var remaining = Preview.duration
     private var lastTick = Date.now
-    /// Which flight is the newest: a flight only lands if none has replaced it.
     private var flight = 0
-    /// The file a drag-out hands to another app. Written with the card, because a drag
-    /// has to produce its file the moment it starts.
     private var dragFile: URL?
 
     init(store: Store, stage: Stage) {
@@ -120,8 +113,6 @@ final class Preview {
     /// its top-left corner, at the size the card draws the image.
     private static func shotFrame(on screen: NSScreen) -> NSRect {
         let card = frame(on: screen)
-        // The card's padding, read off the two sizes it draws with: the Shot is inset by the
-        // same amount on each side of the card.
         let padding = (size.width - PreviewCard.imageSize.width) / 2
         return NSRect(
             x: card.minX + padding,
@@ -142,8 +133,6 @@ final class Preview {
         )
     }
 
-    // MARK: - Showing
-
     /// Shows `shot` in the card on its own screen, replacing whatever the card showed.
     ///
     /// The Store has already filed an earlier pending Shot by the time a second capture
@@ -154,7 +143,6 @@ final class Preview {
         self.origin = origin
         remaining = Self.duration
         lastTick = .now
-        // The card is drawn where the Shot was captured, then flies to the corner.
         phase = .arriving
         morph = 0
         glassOpacity = 0
@@ -193,8 +181,6 @@ final class Preview {
         }
     }
 
-    // MARK: - Motion
-
     /// Capture to Preview (spec 24): the glass fades in around the Shot over 0.12 s, and
     /// the Shot and the glass fly from the captured rect to the corner on one spring.
     private func arrive() {
@@ -202,7 +188,6 @@ final class Preview {
         Task { @MainActor in
             guard flight == self.flight else { return }
             withAnimation(.easeOut(duration: 0.12)) { self.glassOpacity = 1 }
-            // The panes arrive with the card rather than ahead of it.
             withAnimation(.easeOut(duration: 0.2).delay(0.35)) { self.panesOpacity = 1 }
             withAnimation(
                 .spring(response: 0.46, dampingFraction: 0.86),
@@ -288,14 +273,11 @@ final class Preview {
         }
     }
 
-    // MARK: - Countdown
-
     private func startTimer() {
         // Any timer still running is replaced, never orphaned: a `Timer` scheduled on
         // the run loop keeps ticking after `self.timer` points somewhere else.
         pauseClock()
         let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
-            // The run loop runs this on the main thread, which is where `tick` belongs.
             MainActor.assumeIsolated { self?.tick() }
         }
         // Common modes, so the countdown keeps moving while a drag tracks the pointer.
@@ -305,9 +287,6 @@ final class Preview {
 
     private func tick() {
         guard cardDisplayExists else {
-            // The display the card was drawn on is gone, so the card, its mouse, and
-            // its keys went with it. The Shot goes into the Current Slot rather than
-            // being lost: only an explicit discard loses a Shot.
             fileNow()
             return
         }
@@ -336,8 +315,6 @@ final class Preview {
     /// Hovering the card pauses the countdown, and it is also what lets the card take
     /// the mouse and the keys: everywhere else the click reaches the app underneath.
     private func pollPointer() {
-        // A card in flight takes no mouse: it is not something to click while it moves,
-        // and the app underneath keeps its own clicks until it lands.
         guard phase == .resting, let origin else { return }
         let hovering = Self.frame(on: origin.screen).contains(NSEvent.mouseLocation)
         guard hovering != isHovering else { return }
@@ -384,8 +361,6 @@ final class Preview {
         timer = nil
     }
 
-    // MARK: - Actions
-
     /// Whether the card is on its way out: the Store already has the Shot's fate, so no
     /// action of the card runs a second time.
     private var isLeaving: Bool { phase == .filing || phase == .discarding }
@@ -431,10 +406,7 @@ final class Preview {
     /// and filed so it is still kept.
     func copyAndFile() {
         guard let shot, !isCopying, !isLeaving else { return }
-        // The screen the card is on, which is where the pill says how the copy went: the card
-        // leaves as the copy lands.
         let screen = origin?.screen
-        // The countdown holds while the copy runs, so nothing files the Shot twice.
         isCopying = true
         pauseClock()
         Task {
@@ -445,7 +417,6 @@ final class Preview {
                 stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
                 isCopying = false
                 guard self.shot == shot, !self.isLeaving else { return }
-                // The copy failed, so the card stays the Shot's and its countdown runs on.
                 lastTick = .now
                 startTimer()
                 return
@@ -512,8 +483,6 @@ final class Preview {
         fileNow()
     }
 
-    // MARK: - Ending
-
     /// Another surface took the stage — the welcome card's Done flight, or the palette:
     /// the card goes at once and the Shot it shows is filed, as a capture replacing the
     /// card files it. No flight, because the stage is already drawing something else, and
@@ -535,15 +504,12 @@ final class Preview {
     /// the flight into the sheet starts on the card itself.
     private func handOver() {
         reset()
-        // The editor draws in this same turn: the stage changes hands without being emptied,
-        // and the card is not told it was replaced by the surface it just handed over to.
         stage.release(owner)
     }
 
     /// Puts the card back to nothing shown, with no flight on its way and no keys or mouse
     /// held.
     private func reset() {
-        // A flight still on its way must not land on the card that follows it.
         flight += 1
         stopClock()
         isCopying = false
@@ -558,8 +524,6 @@ final class Preview {
         panesOpacity = 1
     }
 
-    /// Reported the way CaptureSession reports: the Preview must never take focus, so
-    /// nothing it can show an alert on.
     private func report(_ error: any Error, doing action: String) {
         FileHandle.standardError.write(Data("Slots could not \(action): \(error)\n".utf8))
     }

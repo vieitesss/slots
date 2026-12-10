@@ -93,8 +93,6 @@ final class Hotkeys {
         case .capture: settings.setCapture(hotkey)
         case .openPalette: settings.setOpenPalette(hotkey)
         }
-        // A recorder holding the Hotkeys off registers the new binding when it resumes,
-        // so nothing fires between the key press and the end of the recording.
         if suspensions == 0 { register(action) }
         return nil
     }

@@ -43,9 +43,6 @@ struct WelcomeView: View {
         }
         .padding(18)
         .frame(width: Self.size.width, height: Self.size.height)
-        // The glass is the window: it runs up under the title bar's strip, so the whole card
-        // takes a click and no clear band is left above it. The content stays 400 × 300 in
-        // the area below the strip.
         .background {
             Color.clear
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -59,8 +56,6 @@ struct WelcomeView: View {
             }
         }
     }
-
-    // MARK: - Header
 
     /// The app icon, the other steps' headings, and where setup has got to.
     private var header: some View {
@@ -77,8 +72,6 @@ struct WelcomeView: View {
         }
         .frame(maxWidth: .infinity)
     }
-
-    // MARK: - Steps
 
     /// The three steps in a row, slid by the current one. The card is the window, so the
     /// row is clipped to it and nothing moves the glass.
@@ -114,8 +107,6 @@ struct WelcomeView: View {
         .clipped()
     }
 
-    // MARK: - Footer
-
     private var footer: some View {
         HStack(spacing: 8) {
             dots
@@ -128,7 +119,6 @@ struct WelcomeView: View {
             Button(step == .openAtLogin ? "Done" : "Continue", action: advance)
                 .buttonStyle(.glassProminent)
                 .controlSize(.small)
-                // ↩ continues, and finishes on the last step.
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canAdvance)
         }

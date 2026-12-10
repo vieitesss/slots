@@ -28,7 +28,6 @@ struct GrantBar: View {
         .padding(10)
         .frame(width: GrantFlow.width)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        // A tooltip for the drag, which is the whole point of the bar.
         .help("Drag Slots into the list")
     }
 
