@@ -7,7 +7,6 @@ extension Ink {
         return CGColor(srgbRed: red, green: green, blue: blue, alpha: 1)
     }
 
-    /// The colour a filled text label's letters are drawn in, so they stay readable.
     var contrastColor: CGColor {
         self == .yellow || self == .white
             ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
@@ -38,7 +37,6 @@ extension Weight {
         }
     }
 
-    /// The highlighter is wide whatever the weight.
     var highlighterWidth: CGFloat {
         switch self {
         case .thin: 12

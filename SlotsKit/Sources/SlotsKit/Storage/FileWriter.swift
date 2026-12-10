@@ -1,11 +1,10 @@
 import Foundation
 
-/// Writes files after a quiet pause, so a burst of edits reaches the disk once
-/// (spec: "It debounces each file by about 0.5 s and flushes on Done, close, and quit.").
+/// Writes files after a quiet pause, so a burst of edits reaches the disk once.
 ///
-/// Each file has its own timer, and a newer write for the same file replaces the
-/// one still waiting. The bytes are made when the write happens, never when it
-/// was scheduled, so a write can only ever carry the newest state.
+/// Each file has its own timer, and a newer write for the same file replaces the one still waiting.
+/// The bytes are made when the write happens, never when it was scheduled, so a write can only ever
+/// carry the newest state.
 actor FileWriter {
     private struct Waiting {
         var data: @Sendable () async -> Data?

@@ -5,12 +5,10 @@ import Observation
 
 /// The only writer of the Slots files, and the in-memory library every view reads.
 ///
-/// It holds the `Library` index and every `Shot` it references. The editor and
-/// the palette edit these Shots directly, with no draft copies.
+/// The editor and the palette edit these Shots directly, with no draft copies.
 @MainActor
 @Observable
 public final class Store {
-    /// `~/Library/Application Support/io.github.vieitesss.Slots` unless a root is given.
     public static var defaultRoot: URL {
         URL.applicationSupportDirectory.appending(
             path: "io.github.vieitesss.Slots",
@@ -18,7 +16,6 @@ public final class Store {
         )
     }
 
-    /// `~/Library/Caches/io.github.vieitesss.Slots` unless a caches root is given.
     public static var defaultCaches: URL {
         URL.cachesDirectory.appending(
             path: "io.github.vieitesss.Slots",
@@ -26,7 +23,7 @@ public final class Store {
         )
     }
 
-    /// Where a Store's Copies go: beside a root of its own, or the default Caches one.
+    /// Where a Store's Copies go.
     ///
     /// A Store given a root writes nothing outside it, so a test's copies never land in the
     /// Caches folder the app uses.
@@ -35,18 +32,13 @@ public final class Store {
     }
 
     public private(set) var library: Library
-    /// Every Shot the library references, by id.
     public private(set) var shots: [Shot.ID: Shot]
 
-    // Not private: `Store+Flattened.swift` reads `storage` to find a Shot's folder.
     @ObservationIgnored let storage: Storage
-    /// Copy's temp files, under the Caches root. Not private: `Store+Copy.swift` writes them.
     @ObservationIgnored let copies: CopyFiles
-    /// Where a Copy lands. Not private: `Store+Copy.swift` writes it.
     @ObservationIgnored let clipboard: ClipboardWriter
     @ObservationIgnored private let writer: FileWriter
     /// The refresh still running for a Shot, so a read waits for it instead of the render it replaced.
-    /// Not private: `Store+Flattened.swift` is the only place that sets and clears it.
     @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
     /// Shots deleted and not finalised yet: the folder stays while an undo is still possible.
     @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
@@ -63,8 +55,7 @@ public final class Store {
     /// - Parameters:
     ///   - root: the folder holding `library.json` and `Shots/`; the default Application Support one.
     ///   - caches: the folder Copy's temp files live in; beside a given root, or the default Caches one.
-    ///   - pasteboard: where Copy lands; a test passes a pasteboard of its own.
-    ///   - debounce: how long a file waits for quiet before the background writer writes it.
+    ///   - pasteboard: where Copy lands.
     public init(
         root: URL? = nil,
         caches: URL? = nil,
@@ -76,7 +67,6 @@ public final class Store {
         if let onDisk = try storage.loadLibrary() {
             library = onDisk
         } else {
-            // A first run starts from five empty Slots, Slot 1 current.
             library = .firstRun
             try storage.save(library)
         }
@@ -113,17 +103,13 @@ public final class Store {
             try filePendingShot()
         }
 
-        // Launch cleanup: what the index no longer references goes (spec: crash safety).
         try storage.cleanUp(referenced: Set(library.shotIDs), shots: shots)
 
-        // Copy's temp files: a day of copies goes, but never the folder the clipboard still holds.
         try? copies.removeOldFolders(keeping: clipboard.copiedFolders())
 
-        // Every Shot's `flattened.png` is brought up to date off the main actor.
         scheduleFlattenedRebuild()
     }
 
-    /// Writes the captured image as the pending Shot, to be filed or discarded from the Preview.
     @discardableResult
     public func addCapturedShot(
         png: Data,
@@ -151,7 +137,6 @@ public final class Store {
         return shot.id
     }
 
-    /// Files the pending Shot into the Current Slot.
     public func filePendingShot() throws {
         try filePendingShot(into: library.currentSlot)
     }
@@ -172,7 +157,6 @@ public final class Store {
         try commit(next)
     }
 
-    /// Discards the pending Shot and deletes its folder. Only Discard loses a Shot.
     public func discardPendingShot() throws {
         guard let pending = library.pendingShot else { return }
         try storage.deleteShot(pending)
@@ -183,26 +167,17 @@ public final class Store {
         shots[pending] = nil
     }
 
-    // MARK: - Editing
-
-    /// Writes a Re-capture's image as a new file in the Shot's folder and returns its file name.
-    ///
-    /// A name of its own, so the image the Shot pointed at before stays until the session ends.
     func writeOriginal(_ png: Data, for id: Shot.ID) throws -> String {
         let name = "original-\(UUID().uuidString.lowercased()).png"
         try storage.write(png, to: storage.shotDirectory(id).appending(path: name))
         return name
     }
 
-    /// Changes one Shot in place: the editor's Markup, crop, Comment and Re-capture all land here.
-    ///
     /// The Shot's `shot.json` reaches the disk through the background writer, and its cache is
     /// re-rendered at once, so a Copy that follows the edit never reads the image it replaced.
     public func updateShot(_ shot: Shot) {
         guard shots[shot.id] != nil else { return }
         shots[shot.id] = shot
-        // The hand-over only tells the writer which Shot changed: the bytes are made when the
-        // write happens, so a write can never carry a snapshot a later edit has overtaken.
         let id = shot.id
         writes[id] = Task { [weak self] in
             await self?.scheduleShotWrite(id)
@@ -210,8 +185,6 @@ public final class Store {
         reflatten(id)
     }
 
-    /// Deletes every image in the Shot's folder its `shot.json` no longer references: the end of an
-    /// editor session, which is where a Re-capture's old image finally goes.
     func cleanUnreferencedImages(_ id: Shot.ID) throws {
         guard let shot = shots[id] else { return }
         try storage.cleanImages(in: storage.shotDirectory(id), keeping: shot.original)
@@ -232,11 +205,6 @@ public final class Store {
         return try? storage.shotJSON(shot)
     }
 
-    // MARK: - Slots
-
-    /// Moves a Shot to the top of another Slot, ahead of the Shots already there: the newest is
-    /// first. The Current Slot does not change, and only `library.json` is rewritten: the Shot keeps
-    /// its folder.
     public func moveShot(_ id: Shot.ID, to slotNumber: Int) async {
         precondition(
             library.slots.indices.contains(slotNumber - 1),
@@ -258,7 +226,6 @@ public final class Store {
         await reorderShot(id, to: index + offset)
     }
 
-    /// Moves a Shot to its final `index` within its Slot, as a drag does.
     public func reorderShot(_ id: Shot.ID, to index: Int) async {
         guard let slot = slotHolding(id) else { return }
         var shots = library.slots[slot - 1].shots
@@ -273,7 +240,6 @@ public final class Store {
         await stage(next)
     }
 
-    /// Makes Slot `slotNumber` the Current Slot: the palette's `1` through `5`.
     public func viewSlot(_ slotNumber: Int) async {
         precondition(
             library.slots.indices.contains(slotNumber - 1),
@@ -286,7 +252,6 @@ public final class Store {
         await stage(next)
     }
 
-    /// Names a Slot; the name is trimmed, and an empty one goes back to the default "Slot N".
     public func renameSlot(_ slotNumber: Int, to name: String?) async {
         precondition(
             library.slots.indices.contains(slotNumber - 1),
@@ -300,9 +265,6 @@ public final class Store {
         await stage(next)
     }
 
-    // MARK: - Deleting
-
-    /// Removes a Shot from its Slot at once; its folder stays so `undoDelete` can bring it back.
     public func deleteShot(_ id: Shot.ID) throws {
         guard let slot = slotHolding(id),
               let shot = shots[id],
@@ -316,7 +278,6 @@ public final class Store {
         shots[id] = nil
     }
 
-    /// Puts a deleted Shot back at its old position, while its folder is still there.
     public func undoDelete(_ id: Shot.ID) throws {
         guard let record = deleted[id] else { return }
 
@@ -333,15 +294,12 @@ public final class Store {
         }
     }
 
-    /// Finalises one delete: the undo is gone, so the folder goes too.
     public func finalizeDelete(_ id: Shot.ID) throws {
         guard deleted[id] != nil else { return }
         try storage.deleteShot(id)
         deleted[id] = nil
     }
 
-    /// Clears a Slot: its Shots and their folders go, and its name goes back to the default.
-    /// The Current Slot does not change.
     public func clearSlot(_ slotNumber: Int) throws {
         precondition(
             library.slots.indices.contains(slotNumber - 1),
@@ -359,18 +317,15 @@ public final class Store {
         }
     }
 
-    /// Writes everything waiting, including an edit made in this same event. A delete whose toast
-    /// is still up stays undoable: Done, close and a session's end use this.
+    /// Writes everything waiting, including an edit made in this same event.
     public func flush() async throws {
         await settleWrites()
         try await writer.flush()
     }
 
-    /// Writes everything waiting and finalises the deletes still undoable: the app is quitting.
     public func flushForQuit() async throws {
         await settleWrites()
         try await writer.flush()
-        // A flattened render still in flight finishes before the app goes away.
         await flattenAllShots()
         for id in deleted.keys {
             try storage.deleteShot(id)
@@ -378,7 +333,6 @@ public final class Store {
         deleted.removeAll()
     }
 
-    // Not private: `Store+Copy.swift` names a Shot's copy from the Slot it sits in.
     func slotHolding(_ id: Shot.ID) -> Int? {
         library.slots.firstIndex { $0.shots.contains(id) }.map { $0 + 1 }
     }
@@ -387,13 +341,10 @@ public final class Store {
         try storage.libraryJSON(library)
     }
 
-    /// Applies a Slot edit at once, and lets the background writer put it on disk.
     private func stage(_ next: Library) async {
         library = next
         let url = storage.libraryURL
         let data: @Sendable () async -> Data? = { [weak self] in try? await self?.libraryJSON() }
-        // The bytes are made when the write happens, never when it was scheduled, so
-        // no pending write can carry a snapshot a later edit has already overtaken.
         await writer.schedule(url, data: data)
     }
 

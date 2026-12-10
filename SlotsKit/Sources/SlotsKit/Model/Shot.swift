@@ -3,8 +3,7 @@ import Foundation
 
 /// One captured image with its Markup and optional Comment.
 ///
-/// The image itself is not held here: `original` names the file inside the
-/// Shot's own folder under `Shots/`.
+/// The image itself is not held here: `original` names the file inside the Shot's own folder.
 public struct Shot: Codable, Equatable, Sendable, Identifiable {
     public typealias ID = UUID
 

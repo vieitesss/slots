@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 
 /// Anything that stops a Shot being flattened into an image.
 public enum RenderError: Error, Equatable {
-    /// The Store holds no Shot with that id.
     case unknownShot(Shot.ID)
     /// The capture could not be read, drawn, or written out.
     case cannotRender(Shot.ID)
@@ -79,7 +78,6 @@ enum Renderer {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
-    /// A thumbnail for the palette: `flattened.png` downsampled with ImageIO, with no file written.
     static func downsample(_ data: Data, maxPixelSize: Int) -> CGImage? {
         guard maxPixelSize > 0,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)

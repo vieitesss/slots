@@ -8,8 +8,6 @@ import Foundation
 actor FlattenedCache {
     static let shared = FlattenedCache()
 
-    /// A point a test can hold the cache at, so it can put a request inside a window the app
-    /// cannot create on demand. The app never holds the cache.
     enum Seam: Sendable {
         /// A render has its bytes and is about to write them to the cache file.
         case rendered
@@ -19,7 +17,6 @@ actor FlattenedCache {
 
     /// The cache file's name inside a Shot's folder. `Storage` owns the folder layout.
     static let fileName = Storage.flattenedName
-    /// The Shot's own file: the cache is out of date when it is older than this.
     private static let shotFileName = "shot.json"
 
     private struct Render {
@@ -31,17 +28,15 @@ actor FlattenedCache {
     private var seam: (url: URL, hold: @Sendable (Seam, URL) async -> Void)?
 
     /// Holds the cache at each `Seam` for one cache file, so a test's hold never reaches another
-    /// Store's render. Nil in the app.
+    /// Store's render. The app never holds the cache.
     func holdSeam(for url: URL, _ hold: @escaping @Sendable (Seam, URL) async -> Void) {
         seam = (url.standardizedFileURL, hold)
     }
 
-    /// Stops holding the cache, as a test leaves its seam behind.
     func holdSeam() {
         seam = nil
     }
 
-    /// The hold for this cache file, if a test asked for this one.
     private func held(at url: URL) -> (@Sendable (Seam, URL) async -> Void)? {
         guard let seam, seam.url == url.standardizedFileURL else { return nil }
         return seam.hold
@@ -54,7 +49,6 @@ actor FlattenedCache {
     func png(for shot: Shot, in folder: URL, force: Bool = false) async throws -> Data {
         let url = folder.appending(path: Self.fileName)
         let running = renders[url]
-        // A plain call waits for the render already running; a forced one replaces it.
         if !force, let running { return try await running.task.value }
         if !force, Self.isUpToDate(url, for: shot, in: folder), let cached = try? Data(contentsOf: url) {
             return cached
@@ -80,7 +74,6 @@ actor FlattenedCache {
         }
     }
 
-    /// Renders every Shot that needs it and waits for the ones still running.
     func finish(_ jobs: [(shot: Shot, folder: URL)]) async {
         for job in jobs {
             _ = try? await png(for: job.shot, in: job.folder)
@@ -111,7 +104,6 @@ actor FlattenedCache {
         return png
     }
 
-    /// A cache is out of date when the Shot or its capture is newer than it.
     private static func isUpToDate(_ url: URL, for shot: Shot, in folder: URL) -> Bool {
         guard let cached = modified(url) else { return false }
         return [folder.appending(path: Self.shotFileName), folder.appending(path: shot.original)]

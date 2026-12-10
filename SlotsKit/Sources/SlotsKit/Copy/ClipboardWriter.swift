@@ -5,7 +5,6 @@ import Foundation
 ///
 /// Image copies carry no text: a paste target that takes both would show the Comment twice.
 struct ClipboardWriter {
-    /// One file of a Copy: where it was written, and the PNG bytes it holds.
     struct File: Sendable {
         let url: URL
         let png: Data
@@ -25,7 +24,6 @@ struct ClipboardWriter {
         return pasteboard.writeObjects(files.map(Self.item(for:)))
     }
 
-    /// The plain text, and nothing else.
     @discardableResult
     func write(text: String) -> Bool {
         pasteboard.clearContents()

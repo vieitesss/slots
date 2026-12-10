@@ -18,7 +18,6 @@ public struct CommentBand: Sendable, Equatable {
 extension CommentBand {
     /// The narrowest band a Copy draws; a narrower image is centred on it.
     static let minimumWidth: CGFloat = 800
-    /// The font size follows the long edge so the Comment stays readable once a chat shrinks it.
     static let minimumFontSize: CGFloat = 32
     static let fontDivisor: CGFloat = 48
 
@@ -26,22 +25,18 @@ extension CommentBand {
     private static let ink = CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
     private static let paper = CGColor(srgbRed: 0.98, green: 0.98, blue: 0.97, alpha: 1)
 
-    /// Whether there is anything to draw: a Comment of only whitespace is no Comment.
-    /// A label alone is a band, so a Shot without a Comment still shows where it sits.
+    /// Whether there is anything to draw: a Comment of only whitespace is no Comment, and a label
+    /// alone is a band, so a Shot without a Comment still shows where it sits.
     var hasContent: Bool {
         label != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The band's text: its own line breaks kept, the label line first when there is one.
     private var written: String {
         guard let label else { return text }
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : label + "\n" + text
     }
 
     /// The image with the band drawn below it, at the image's own pixel resolution.
-    ///
-    /// The band is as wide as the image, or `minimumWidth` when the image is narrower, and then the
-    /// image is centred on the band's background.
     func drawn(below image: CGImage) -> CGImage? {
         let imageWidth = CGFloat(image.width)
         let imageHeight = CGFloat(image.height)
@@ -87,7 +82,6 @@ extension CommentBand {
         return context.makeImage()
     }
 
-    /// SF Mono, or the closest mono the system has, so the Comment lines up as written.
     private static func font(size: CGFloat) -> CTFont? {
         for name in ["SFMono-Regular", "Menlo-Regular", "Courier"] {
             let font = CTFontCreateWithName(name as CFString, size, nil)
