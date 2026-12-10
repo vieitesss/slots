@@ -333,12 +333,6 @@ final class Preview {
         return NSScreen.screens.contains { $0.displayID == screen.displayID }
     }
 
-    /// Hovering the card pauses the countdown, and it is also what lets the card take
-    /// the mouse and the keys: everywhere else the click reaches the app underneath.
-    ///
-    /// This is the one answer to "is the pointer over the card": the countdown's tick asks
-    /// it, and so does the card's own hover exit, which asks at once so the mouse goes home
-    /// without waiting for a tick (issue #28).
     func pollPointer() {
         // A card in flight takes no mouse: it is not something to click while it moves,
         // and the app underneath keeps its own clicks until it lands.

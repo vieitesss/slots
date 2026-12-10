@@ -72,11 +72,8 @@ struct PreviewCard: View {
         // A click anywhere on the card that is not one of its buttons opens the editor, as a
         // click on the Shot does (spec 24, story 19).
         .onTapGesture { preview.openEditor() }
-        // Hovering pauses the countdown. The Preview answers "is the pointer on the card"
-        // from its frame: entering is its poll's business, and leaving is asked for here at
-        // once instead of waiting a tick. The exit is a question, not an answer, because the
-        // action row sits above the glass as a sibling: moving onto a Slot, Copy or Discard
-        // is an exit from the glass and not from the card (issue #28).
+        // The action row sits above the glass as a sibling, so SwiftUI fires this hover exit
+        // when the pointer moves onto it (issue #28).
         .onHover { isHovering in
             if !isHovering {
                 preview.pollPointer()
