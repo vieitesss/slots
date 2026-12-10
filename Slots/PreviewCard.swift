@@ -26,7 +26,7 @@ struct PreviewCard: View {
 
     /// The card's padding, the gap between its rows, and the height of the bar and the
     /// actions, which is what places them on the card.
-    private static let padding: CGFloat = 10
+    static let padding: CGFloat = 10
     private static let spacing: CGFloat = 8
     private static let countdownHeight: CGFloat = 3
     private static let actionsHeight: CGFloat = 28

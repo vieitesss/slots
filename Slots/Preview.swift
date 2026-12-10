@@ -113,7 +113,7 @@ final class Preview {
     /// its top-left corner, at the size the card draws the image.
     private static func shotFrame(on screen: NSScreen) -> NSRect {
         let card = frame(on: screen)
-        let padding = (size.width - PreviewCard.imageSize.width) / 2
+        let padding = PreviewCard.padding
         return NSRect(
             x: card.minX + padding,
             y: card.minY + padding,
