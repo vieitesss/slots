@@ -37,7 +37,7 @@ final class Stage {
         override var canBecomeMain: Bool { false }
 
         override func sendEvent(_ event: NSEvent) {
-            if event.type == .keyDown, keyHandler?(event) == true { return }
+            if offersKeyToSurface(event), keyHandler?(event) == true { return }
             super.sendEvent(event)
         }
 
@@ -46,8 +46,16 @@ final class Stage {
         /// would otherwise run ahead of the surface's keys. The surface gets the first look, so
         /// every key the surface declines goes where it would have gone.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            if event.type == .keyDown, keyHandler?(event) == true { return true }
+            if offersKeyToSurface(event), keyHandler?(event) == true { return true }
             return super.performKeyEquivalent(with: event)
+        }
+
+        /// An input method composing marked text owns every key until it commits, so `↩` in the
+        /// Comment closes the composition, not the panel.
+        private func offersKeyToSurface(_ event: NSEvent) -> Bool {
+            guard event.type == .keyDown else { return false }
+            let isComposing = (firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+            return !isComposing
         }
     }
 
