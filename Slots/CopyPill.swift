@@ -1,16 +1,9 @@
 import SlotsKit
 import SwiftUI
 
-/// The pill a copy leaves at the bottom of the screen it came from: a symbol and one short
-/// line saying whether it landed (spec 24, Copy).
-///
-/// It is drawn on the stage but is no surface's content: the surface that copied usually goes
-/// as the copy lands. It takes neither mouse nor keys, and it holds still: the stage fades it
-/// in and out, so nothing here animates.
 struct CopyPill: View {
     let notice: CopyNotice
 
-    /// How far the pill sits above the screen's bottom edge.
     static let bottomInset: CGFloat = 72
 
     var body: some View {

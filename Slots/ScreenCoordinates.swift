@@ -5,8 +5,6 @@ import AppKit
 /// ScreenCaptureKit and `CGWindowListCopyWindowInfo` speak, measures from its top
 /// left with y down.
 enum ScreenCoordinates {
-    /// The main display's top, which is where the two spaces diverge. Saturating
-    /// to zero keeps the math defined while the screen list is empty.
     private static var flip: CGFloat {
         NSScreen.screens.first?.frame.maxY ?? 0
     }

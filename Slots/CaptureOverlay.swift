@@ -2,8 +2,6 @@ import AppKit
 import SlotsKit
 import SwiftUI
 
-/// One screen's capture overlay: the guides that run from the pointer, the `+` that
-/// replaces the cursor, and the region or window a click would take.
 struct CaptureOverlay: View {
     let screen: NSScreen
     let session: CaptureSession
@@ -44,8 +42,6 @@ struct CaptureOverlay: View {
         .allowsHitTesting(false)
     }
 
-    /// Everything but the selection, dimmed hard enough that the region reads as the part that
-    /// stays on dark content too.
     private func outside(_ selection: NSRect) -> some View {
         Path { path in
             path.addRect(CGRect(origin: .zero, size: screen.frame.size))
@@ -54,13 +50,10 @@ struct CaptureOverlay: View {
         .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
     }
 
-    /// The selection's edge, in the guides' two-tone style.
     private func border(_ selection: NSRect) -> some View {
         twoTone(Rectangle().path(in: local(selection)))
     }
 
-    /// The guides from the pointer: the pointer's row and column, in the same two-tone style as
-    /// the selection's edge.
     private func guides(from point: CGPoint) -> some View {
         twoTone(Path { path in
             path.move(to: CGPoint(x: 0, y: point.y))
@@ -70,9 +63,6 @@ struct CaptureOverlay: View {
         })
     }
 
-    /// An edge as white `[6, 4]` dashes over a solid black line, both one device pixel wide, so
-    /// it reads on dark and on light content alike: the gaps between the dashes show the black
-    /// line, and the edge reads as alternating white and black dashes.
     private func twoTone<S: Shape>(_ edge: S) -> some View {
         let width = 1 / screen.backingScaleFactor
         return ZStack {
@@ -81,8 +71,6 @@ struct CaptureOverlay: View {
         }
     }
 
-    /// A solid black `+` three device pixels wide with a faint white edge, its arms
-    /// nine points long, centred on the same pixel the guides cross at.
     private func crosshair(at point: CGPoint) -> some View {
         let width = 3 / screen.backingScaleFactor
         return ZStack {
@@ -103,9 +91,6 @@ struct CaptureOverlay: View {
         }
     }
 
-    /// The pointer, snapped to the centre of a device pixel of this screen, in this view's
-    /// coordinates, which measure y down from the screen's top, as the pixel grid does: the same
-    /// rule serves both axes. Nil while the pointer is on another display.
     private var pointerOnScreen: CGPoint? {
         guard let pointer = session.pointer, screen.frame.contains(pointer) else { return nil }
         let scale = screen.backingScaleFactor
@@ -116,8 +101,6 @@ struct CaptureOverlay: View {
         )
     }
 
-    /// AppKit's global screen space, which measures y up from the bottom of the
-    /// main display, to this view's, which measures y down from the screen's top.
     private func local(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x - screen.frame.minX, y: screen.frame.maxY - point.y)
     }
@@ -127,8 +110,6 @@ struct CaptureOverlay: View {
     }
 }
 
-/// Mouse input for one display's overlay.
-///
 /// A tracking area, not the window, is what delivers moves to a stage that is not
 /// key, and only the pointer's stage is key: the session makes it key as the
 /// pointer arrives.
@@ -185,7 +166,6 @@ private struct CaptureInput: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) { onDrag?(screenPoint(of: event)) }
         override func mouseUp(with event: NSEvent) { onRelease?(screenPoint(of: event)) }
 
-        /// AppKit's global screen space, which is where the session keeps everything.
         private func screenPoint(of event: NSEvent) -> CGPoint {
             window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
         }
