@@ -10,7 +10,6 @@ public struct Library: Codable, Equatable, Sendable {
     public var slots: [Slot]
     /// The number, 1 through 5, of the Current Slot.
     public var currentSlot: Int
-    /// The Shot shown in the Preview, written at capture and filed or discarded after.
     public var pendingShot: Shot.ID?
 
     public init(slots: [Slot], currentSlot: Int, pendingShot: Shot.ID? = nil) {
@@ -19,7 +18,6 @@ public struct Library: Codable, Equatable, Sendable {
         self.pendingShot = pendingShot
     }
 
-    /// The library of a first run: five empty Slots, Slot 1 current.
     public static var firstRun: Library {
         Library(slots: Array(repeating: Slot(), count: slotCount), currentSlot: 1)
     }
