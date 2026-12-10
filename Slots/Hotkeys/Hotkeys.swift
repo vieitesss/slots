@@ -25,7 +25,6 @@ final class Hotkeys {
     @ObservationIgnored private var handler: EventHandlerRef?
     @ObservationIgnored private var suspensions = 0
 
-    /// `'Slts'`, the four-character code Carbon tags Slots's Hotkeys with.
     @ObservationIgnored private static let signature = OSType(0x536C_7473)
 
     init(settings: HotkeySettings = HotkeySettings()) {
@@ -45,13 +44,10 @@ final class Hotkeys {
         register(.openPalette)
     }
 
-    /// Stops both Hotkeys listening while the recorder waits for a key press, or while a menu of
-    /// Slots's own tracks the mouse.
-    ///
     /// A registered Hotkey is handled before the window sees the key, so a press of the
     /// current binding would capture instead of becoming the new one, and an open menu never sees
     /// it at all: Carbon queues the press until the app's own event loop runs again, which menu
-    /// tracking holds off. The states stay as they were, so no row changes under the user.
+    /// tracking holds off.
     func suspend() {
         suspensions += 1
         guard suspensions == 1 else { return }

@@ -2,11 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// A window cannot shrink and move as one shape, so the card is taken as an image, its
-/// window is ordered out, and the image flies on the Stage the Preview flies on. It
-/// shrinks from the card's rect to the icon's, rounding its corners on the way, and fades
-/// over the second half of the flight, as a filed Shot does. The window closes when the
-/// flight lands.
+/// A window cannot shrink and move as one shape, so the card is taken as an image.
 @MainActor
 @Observable
 final class WelcomeCollapse {
@@ -92,11 +88,6 @@ final class WelcomeCollapse {
         return image
     }
 
-    /// Where the card lands, in the Stage's coordinates: the Menu bar icon.
-    ///
-    /// An icon on another screen is copied into this screen's menu bar, the way a filed
-    /// Shot's is, so the card still lands in the corner it belongs in rather than off
-    /// this screen.
     private static func landing(_ icon: NSRect, on screen: NSScreen) -> CGRect {
         guard let iconScreen = NSScreen.screens.first(where: {
             $0.frame.contains(CGPoint(x: icon.midX, y: icon.midY))
@@ -111,8 +102,6 @@ final class WelcomeCollapse {
         ), on: screen)
     }
 
-    /// A rect in AppKit's screen space, in the Stage's coordinates: the screen's top-left
-    /// corner is (0, 0) and y grows down.
     private static func stageRect(_ rect: NSRect, on screen: NSScreen) -> CGRect {
         CGRect(
             x: rect.minX - screen.frame.minX,

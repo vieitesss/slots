@@ -148,8 +148,6 @@ struct PreviewCard: View {
         .help("File into Slot \(slot)")
     }
 
-    /// Where the card rests, in this stage's coordinates: the top-left of the screen the
-    /// Shot came from is (0, 0) and y grows down.
     private var cardFrame: CGRect {
         CGRect(
             x: screen.frame.width - Self.trailingInset(on: screen) - Self.size.width,
@@ -243,11 +241,6 @@ struct PreviewCard: View {
         )
     }
 
-    /// Where a filed Shot lands: the Menu bar icon, in this stage's coordinates.
-    ///
-    /// The icon is the app's status item. When it sits on another screen the Shot would
-    /// fly off this one, so the icon's place in the menu bar is copied onto this screen
-    /// and the Shot still lands in the corner beside the menu bar.
     private var iconFrame: CGRect {
         guard let icon = preview.iconFrame?() else {
             return CGRect(
@@ -270,7 +263,6 @@ struct PreviewCard: View {
         ))
     }
 
-    /// A rect in AppKit's screen space, in this stage's coordinates.
     private func local(_ rect: NSRect) -> CGRect {
         CGRect(
             x: rect.minX - screen.frame.minX,

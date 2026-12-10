@@ -1,6 +1,5 @@
 import Foundation
 
-/// The raw values are the ids Carbon tags them with.
 enum HotkeyAction: UInt32, CaseIterable, Sendable {
     case capture = 1
     case openPalette = 2
@@ -58,8 +57,6 @@ struct Hotkey: Hashable, Codable, Sendable {
         return text
     }
 
-    /// The reason Slots refuses this shortcut, or nil when it can register it.
-    ///
     /// Since macOS 15 a shortcut whose only modifiers are `⇧` and/or `⌥` fails to
     /// register, so it must hold `⌘` or `⌃`, or be a bare F1–F20.
     var refusal: String? {

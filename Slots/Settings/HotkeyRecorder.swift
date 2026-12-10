@@ -138,8 +138,8 @@ struct HotkeyRecorder: View {
         return .character(character(for: keyCode) ?? "")
     }
 
-    /// The modifiers a Hotkey keeps. Caps Lock, Fn, and the rest are not part of a
-    /// binding, and Carbon never registers them.
+    /// Caps Lock, Fn, and the rest are not part of a binding, and Carbon never
+    /// registers them.
     private static func modifiers(from flags: NSEvent.ModifierFlags) -> Hotkey.Modifiers {
         var modifiers: Hotkey.Modifiers = []
         if flags.contains(.command) { modifiers.insert(.command) }
@@ -149,9 +149,6 @@ struct HotkeyRecorder: View {
         return modifiers
     }
 
-    /// The character the key prints with no modifiers, so `⇧2` reads `⌘⇧2` and not
-    /// `⌘⇧@`. It asks the user's keyboard layout, so a binding reads how that key
-    /// prints on their keyboard.
     private static func character(for keyCode: UInt16) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)

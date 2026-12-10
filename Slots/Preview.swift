@@ -4,14 +4,11 @@ import SlotsKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The screen the Shot came from and the rect it covered, in AppKit's screen space.
 struct PreviewOrigin {
     let screen: NSScreen
     let rect: NSRect
 }
 
-/// The Preview: the glass card that shows a just-captured Shot, files it into a Slot
-/// after a countdown, and never takes focus (ADR 0006).
 @MainActor
 @Observable
 final class Preview {
@@ -67,7 +64,6 @@ final class Preview {
         owner.onEvicted = { [weak self] in self?.evicted() }
     }
 
-    /// The card's frame on a screen, in AppKit's screen space.
     static func frame(on screen: NSScreen) -> NSRect {
         let visible = screen.visibleFrame
         return NSRect(
@@ -89,8 +85,6 @@ final class Preview {
         )
     }
 
-    /// A rect in AppKit's screen space, in the stage's coordinates: the top-left corner of
-    /// the screen is (0, 0) and y grows down.
     private static func stageFrame(_ rect: NSRect, on screen: NSScreen) -> CGRect {
         CGRect(
             x: rect.minX - screen.frame.minX,

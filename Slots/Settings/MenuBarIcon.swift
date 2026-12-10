@@ -1,8 +1,7 @@
 import AppKit
 
-/// The mark and number keep the menu bar's own tint while the dot keeps its colour, so the
-/// image is drawn rather than left a template: AppKit tints a template image whole, dot
-/// included. Every draw resolves that tint again, which is what lets the icon follow a
+/// AppKit tints a template image whole, dot included, so the image is drawn rather than
+/// left a template. Every draw resolves that tint again, which is what lets the icon follow a
 /// change of appearance.
 enum MenuBarIcon {
     private static let markSize = NSSize(width: 12, height: 16)

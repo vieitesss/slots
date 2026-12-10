@@ -3,7 +3,6 @@ import SlotsKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// One stage panel per screen for every transient surface (ADR 0006).
     private let stage = Stage()
     private var store: Store?
     private var captureSession: CaptureSession?

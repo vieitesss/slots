@@ -6,13 +6,11 @@ import SwiftUI
 @MainActor
 @Observable
 final class CaptureSession {
-    /// Pointer in AppKit's global screen space, where the crosshair draws.
     private(set) var pointer: CGPoint?
     private(set) var dragOrigin: CGPoint?
     private(set) var dragPoint: CGPoint?
     private(set) var dragScreen: NSRect?
     private(set) var isWindowMode = false
-    /// The window a click would take, in AppKit's global screen space.
     private(set) var highlightedWindow: NSRect?
     private(set) var isCapturing = false
 
@@ -32,7 +30,6 @@ final class CaptureSession {
 
     private static let clickDistance: CGFloat = 3
 
-    /// One stage, shared with every surface that draws on it (ADR 0006).
     init(store: Store, stage: Stage, permissions: Permissions = .shared) {
         self.store = store
         self.stage = stage

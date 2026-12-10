@@ -2,8 +2,6 @@ import AppKit
 import SlotsKit
 import SwiftUI
 
-/// One transparent, borderless, non-activating panel per screen: the window every
-/// transient surface is drawn on (ADR 0006).
 @MainActor
 final class Stage {
     @MainActor
@@ -46,8 +44,7 @@ final class Stage {
         /// A `⌘`-key event is a key equivalent, which AppKit offers to the window before it
         /// reaches `sendEvent`: the Edit menu's Undo and, behind it, a text field's own undo
         /// would otherwise run ahead of the surface's keys. The surface gets the first look, so
-        /// `⌘Z` in the Comment is the session's one stack and the field's undo
-        /// never gets it; every key the surface declines goes where it would have gone.
+        /// every key the surface declines goes where it would have gone.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             if event.type == .keyDown, keyHandler?(event) == true { return true }
             return super.performKeyEquivalent(with: event)
@@ -169,8 +166,6 @@ final class Stage {
         }
         surface.host.rootView = content?(surface.screen) ?? AnyView(EmptyView())
         surface.panel.keyHandler = keyHandler
-        // A surface that takes the mouse only over its own content must not become
-        // key on that click: a Preview never takes focus.
         surface.panel.becomesKeyOnlyIfNeeded = !takesMouse
         updatePanelAlpha(for: surface)
         surface.panel.ignoresMouseEvents = !takesMouse
@@ -321,7 +316,6 @@ final class Stage {
             defer: false
         )
         panel.animationBehavior = .none
-        // Over the menu bar and over full-screen apps, and on every Space.
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false

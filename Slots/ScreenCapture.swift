@@ -30,16 +30,12 @@ enum ScreenCapture {
         }
     }
 
-    /// What a click would capture, with the frame in AppKit's screen space.
     struct Target {
         let window: CGWindowID
         let frame: NSRect
     }
 
-    /// The frontmost normal window under a point in Quartz's screen space.
-    ///
-    /// `CGWindowListCopyWindowInfo` is what knows the stacking order; the menu
-    /// bar, the Dock, and Slots' own windows are not candidate targets.
+    /// `CGWindowListCopyWindowInfo` is what knows the stacking order.
     static func target(at point: CGPoint) -> Target? {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
@@ -61,9 +57,6 @@ enum ScreenCapture {
         return nil
     }
 
-    /// A region, or a whole screen, in AppKit's screen space.
-    ///
-    /// The filter leaves out Slots' own windows, so the image never shows the stage.
     static func captured(region: NSRect) async throws -> Captured? {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let area = ScreenCoordinates.quartz(region)
@@ -78,7 +71,6 @@ enum ScreenCapture {
         )
         let configuration = SCScreenshotConfiguration()
         configuration.showsCursor = false
-        // Points from the display's own top left.
         configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         let scale = scale(at: CGPoint(x: region.midX, y: region.midY))
         configuration.width = max(1, Int((region.width * scale).rounded()))
@@ -108,13 +100,8 @@ enum ScreenCapture {
         return Captured(image: image, points: frame.size)
     }
 
-    /// Whether Slots may read other apps' windows, which is what Screen Recording
-    /// allows. The permission is granted per signed build, never per launch.
-    ///
     /// `SCShareableContent` is the check: `CGPreflightScreenCaptureAccess` caches the
     /// value it read at launch, so it keeps saying no after a grant until a relaunch.
-    /// Slots never asks for the permission itself; the user grants it by dragging the
-    /// app into System Settings.
     static func hasAccess() async -> Bool {
         (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
     }

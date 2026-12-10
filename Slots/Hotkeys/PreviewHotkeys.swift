@@ -13,8 +13,6 @@ final class PreviewHotkeys {
     private var registrations: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
 
-    /// `'Sltp'`, a four-character code of its own: a press meant for the Hotkeys or
-    /// for another app's registration never lands here.
     private static let signature = OSType(0x536C_7470)
 
     private struct Binding {

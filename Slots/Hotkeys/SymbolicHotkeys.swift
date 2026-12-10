@@ -1,7 +1,5 @@
 import Foundation
 
-/// The system's own symbolic Hotkeys, so the recorder can refuse them and name their owner.
-///
 /// They live in the `com.apple.symbolichotkeys` defaults domain, under
 /// `AppleSymbolicHotKeys`, keyed by symbolic hotkey id.
 enum SymbolicHotkeys {
@@ -26,8 +24,6 @@ enum SymbolicHotkeys {
         return match.owner ?? "macOS"
     }
 
-    /// Reads the enabled entries out of the `AppleSymbolicHotKeys` dictionary.
-    ///
     /// A parameter triple is `(character, virtual key code, NSEvent modifier flags)`;
     /// a disabled entry is not a conflict, because macOS never fires it.
     static func entries(from apple: [String: Any]) -> [Entry] {

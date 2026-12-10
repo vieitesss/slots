@@ -91,9 +91,6 @@ struct CaptureOverlay: View {
         }
     }
 
-    /// The pointer, snapped to the centre of a device pixel of this screen, in this view's
-    /// coordinates, which measure y down from the screen's top, as the pixel grid does: the same
-    /// rule serves both axes. Nil while the pointer is on another display.
     private var pointerOnScreen: CGPoint? {
         guard let pointer = session.pointer, screen.frame.contains(pointer) else { return nil }
         let scale = screen.backingScaleFactor
@@ -104,8 +101,6 @@ struct CaptureOverlay: View {
         )
     }
 
-    /// AppKit's global screen space, which measures y up from the bottom of the
-    /// main display, to this view's, which measures y down from the screen's top.
     private func local(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x - screen.frame.minX, y: screen.frame.maxY - point.y)
     }
@@ -115,8 +110,6 @@ struct CaptureOverlay: View {
     }
 }
 
-/// Mouse input for one display's overlay.
-///
 /// A tracking area, not the window, is what delivers moves to a stage that is not
 /// key, and only the pointer's stage is key: the session makes it key as the
 /// pointer arrives.
@@ -173,7 +166,6 @@ private struct CaptureInput: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) { onDrag?(screenPoint(of: event)) }
         override func mouseUp(with event: NSEvent) { onRelease?(screenPoint(of: event)) }
 
-        /// AppKit's global screen space, which is where the session keeps everything.
         private func screenPoint(of event: NSEvent) -> CGPoint {
             window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
         }
