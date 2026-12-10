@@ -1,21 +1,12 @@
 import ApplicationServices
 import AppKit
 
-/// System Settings, entered at the one pane the user has to touch: the deep link
-/// opens it, and the window is then brought to the front where the user can see it.
-///
-/// With Accessibility, Slots can move that window, so it unminimises it, centres it
-/// on the pointer's screen, raises it, and makes System Settings frontmost. Without
-/// Accessibility it cannot, so it quits System Settings and reopens it, which puts
-/// the window in front at its last saved frame.
 @MainActor
 enum SystemSettings {
-    /// The two panes Slots sends the user to.
     enum Pane {
         case screenRecording
         case accessibility
 
-        /// The name the panes carry in System Settings, and in Slots' copy.
         var name: String {
             switch self {
             case .screenRecording: "Screen Recording"
@@ -35,45 +26,27 @@ enum SystemSettings {
     }
 
     private static let bundleID = "com.apple.systempreferences"
-    /// How long the window gets to appear before Slots reaches for it.
     private static let appearDelay: Duration = .milliseconds(400)
-    /// The one repeat the window move is given, once the window has settled.
     private static let settleDelay: Duration = .milliseconds(400)
-    /// How long the old process is given to exit before the reopen is dropped.
-    ///
-    /// macOS defers a quit — an auth prompt, a sheet — and then the quit never finishes
-    /// on its own. Past this the reopen is abandoned: a deferred quit has already left
-    /// the window the user was sent to on screen.
+    /// macOS defers a quit — an auth prompt, a sheet — and the quit then never finishes on
+    /// its own, so the reopen waits at most this long and is abandoned past it.
     private static let quitTimeout: Duration = .seconds(3)
 
-    /// The one bring-forward in flight. A new Allow… cancels it, so two flows never
-    /// quit and reopen System Settings over each other.
     private static var bringForward: Task<Void, Never>?
 
-    /// Opens `pane` and brings its window to the front. Every Allow… takes this path.
     static func open(_ pane: Pane) {
         NSWorkspace.shared.open(pane.url)
         cancelBringForward()
         bringForward = Task { await bringToFront(pane) }
     }
 
-    /// Stops the one bring-forward in flight and drops its reopen.
-    ///
-    /// Without this a quit that macOS deferred keeps a wait alive, and the moment the
-    /// user quits System Settings by hand Slots answers by reopening it. `GrantFlow`
-    /// calls this when the bar closes and when the grant lands.
     static func cancelBringForward() {
         bringForward?.cancel()
         bringForward = nil
     }
 
-    /// Whether System Settings is running, which is what keeps the grant bar up: the
-    /// user quitting it ends the flow.
     static var isRunning: Bool { running() != nil }
 
-    /// The frame of System Settings' window, in AppKit's screen space, which is where
-    /// the grant bar draws itself.
-    ///
     /// `CGWindowListCopyWindowInfo` reports window bounds without Accessibility and
     /// without Screen Recording, which is what makes this the place to sit beside.
     static func windowFrame() -> NSRect? {
@@ -118,8 +91,6 @@ enum SystemSettings {
         reveal()
     }
 
-    /// Unminimises System Settings' window, centres it on the pointer's screen, raises
-    /// it, and makes System Settings frontmost.
     private static func reveal() {
         guard let app = running() else { return }
         let systemSettings = AXUIElementCreateApplication(app.processIdentifier)
@@ -150,17 +121,8 @@ enum SystemSettings {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
 
-    /// How often the reopen looks for the old process.
     private static let exitPoll: Duration = .milliseconds(25)
 
-    /// Waits until System Settings has exited, and says whether it did — and whether
-    /// anyone still wants the reopen.
-    ///
-    /// A quit it defers is not a problem: while the process is up its window is on
-    /// screen, which is what the user came for, and reopening underneath a quit that has
-    /// been agreed to but not finished would leave nothing behind. So the wait is bounded
-    /// and cancelled from outside rather than held: a wait that outlived the grant bar
-    /// would reopen System Settings the moment the user quit it by hand.
     private static func waitUntilQuit() async -> Bool {
         let deadline = ContinuousClock.now + quitTimeout
         while running() != nil {
@@ -170,8 +132,6 @@ enum SystemSettings {
         return !Task.isCancelled
     }
 
-    /// The window System Settings shows the pane in: its main window, and the first one
-    /// if it has none marked.
     private static func window(of app: AXUIElement) -> AXUIElement? {
         for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
             if let window = element(app, attribute) { return window }
@@ -180,8 +140,6 @@ enum SystemSettings {
         return windows.first
     }
 
-    /// A window's frame, taken from the AX layer in Quartz's space: the same space the
-    /// position is written back in.
     private static func frame(of window: AXUIElement) -> NSRect? {
         guard let position = axValue(window, kAXPositionAttribute),
               let size = axValue(window, kAXSizeAttribute)
@@ -218,7 +176,6 @@ enum SystemSettings {
         return result
     }
 
-    /// The screen a new window belongs on: the one the pointer is on.
     private static var screenHoldingPointer: NSScreen? {
         let pointer = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(pointer) }

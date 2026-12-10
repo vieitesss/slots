@@ -3,11 +3,6 @@ import Observation
 import SlotsKit
 import SwiftUI
 
-/// The capture surface: where the pointer is, what the drag has selected, and the
-/// one way out of a capture.
-///
-/// One session drives the overlay on every screen, so a pointer that crosses
-/// displays keeps one crosshair and one selection.
 @MainActor
 @Observable
 final class CaptureSession {
@@ -15,38 +10,26 @@ final class CaptureSession {
     private(set) var pointer: CGPoint?
     private(set) var dragOrigin: CGPoint?
     private(set) var dragPoint: CGPoint?
-    /// The screen the drag started on: a region capture stays on one display.
     private(set) var dragScreen: NSRect?
     private(set) var isWindowMode = false
     /// The window a click would take, in AppKit's global screen space.
     private(set) var highlightedWindow: NSRect?
     private(set) var isCapturing = false
 
-    /// Runs when a capture has been written to the Store, with where it came from, so
-    /// the Preview can show it on that screen.
     var onCaptured: ((Shot.ID, PreviewOrigin) -> Void)?
 
-    /// Re-capture's result, while that flow runs: the image goes back to the editor
-    /// instead of being filed as a new Shot.
     private var recapture: (@MainActor (ScreenCapture.Captured?) -> Void)?
 
     private let store: Store
     private let stage: Stage
     private let permissions: Permissions
-    /// The session's claim on the stage, for as long as a flow holds it. Another surface
-    /// taking the stage ends the flow the way a cancel does.
     private let owner = Stage.Owner()
     private var highlightedID: CGWindowID?
     private var keyDisplay: CGDirectDisplayID?
-    /// Whether the stage is showing the missing-Screen-Recording panel, and the
-    /// display it is centred on.
     private var isMissingScreenRecording = false
     private var missingDisplay: CGDirectDisplayID?
-    /// Which permission reading still matters: one that returns after its flow ended is
-    /// dropped instead of drawing over the surface that replaced it.
     private var permissionReads = 0
 
-    /// A press that moves less than this is a click, and a click takes a window.
     private static let clickDistance: CGFloat = 3
 
     /// One stage, shared with every surface that draws on it (ADR 0006).
@@ -57,9 +40,6 @@ final class CaptureSession {
         owner.onEvicted = { [weak self] in self?.cancel() }
     }
 
-    /// The Capture item, and later the Capture Hotkey: a trigger during a capture
-    /// cancels it, so the trigger behaves like a toggle. Without Screen Recording it
-    /// is the panel that says why, and a trigger closes it the same way.
     func start() {
         guard !isMissingScreenRecording else {
             dismissMissingScreenRecording()
@@ -73,7 +53,6 @@ final class CaptureSession {
         captureOncePermitted()
     }
 
-    /// Starts the capture, reading the permission again first when the last reading said no.
     private func captureOncePermitted() {
         guard permissions.screenRecording else {
             permissionReads += 1
@@ -96,13 +75,10 @@ final class CaptureSession {
         beginCapture()
     }
 
-    /// A permission reading still in flight belongs to a flow that is over: it must not
-    /// present over the surface that replaced it.
     private func dropPermissionRead() {
         permissionReads += 1
     }
 
-    /// Draws the capture surface and takes the pointer, keys, and cursor for it.
     private func beginCapture() {
         isCapturing = true
         pointer = NSEvent.mouseLocation
@@ -117,29 +93,21 @@ final class CaptureSession {
         Cursor.hide()
     }
 
-    /// A capture for a saved Shot's Re-capture: the normal overlay, in the screen's space,
-    /// with the image handed back instead of filed, and no Preview (spec 24, Re-capture).
-    /// Esc, a cancelled drag, or a trigger that closes the flow reports `nil`.
     func startRecapture(_ result: @escaping @MainActor (ScreenCapture.Captured?) -> Void) {
         recapture = result
         guard !isCapturing, !isMissingScreenRecording else {
-            // Nothing can capture now, and the editor is already hidden: it hears at once.
             finishRecapture(nil)
             return
         }
         captureOncePermitted()
     }
 
-    /// Hands Re-capture's answer back, once: whatever ends the flow, the editor hears about it.
     private func finishRecapture(_ captured: ScreenCapture.Captured?) {
         let result = recapture
         recapture = nil
         result?(captured)
     }
 
-    /// Esc, a second trigger while capturing, and any owner that needs the stage: the whole
-    /// flow ends the way a cancel does, including a permission reading still in flight and
-    /// the missing-Screen-Recording panel.
     func cancel() {
         dropPermissionRead()
         if isMissingScreenRecording {
@@ -149,9 +117,6 @@ final class CaptureSession {
         finishRecapture(nil)
     }
 
-    /// Capture without Screen Recording: a panel that says why, on the pointer's
-    /// screen. The palette, browsing, and copying are untouched, which is what "your
-    /// saved Shots still work" means.
     private func presentMissingScreenRecording() {
         let screen = screen(containing: NSEvent.mouseLocation)
         isMissingScreenRecording = true
@@ -169,8 +134,6 @@ final class CaptureSession {
         stage.makeKey(on: screen, owner: owner)
     }
 
-    /// Not now, a click outside the panel, `Esc`, and a second trigger: the panel goes
-    /// and nothing is captured.
     func dismissMissingScreenRecording() {
         guard isMissingScreenRecording else { return }
         isMissingScreenRecording = false
@@ -179,15 +142,11 @@ final class CaptureSession {
         finishRecapture(nil)
     }
 
-    /// Allow…, and `↩`: the drag-to-grant bar takes over, and the user grants Screen
-    /// Recording by dragging Slots into the list.
     func allowScreenRecording() {
         dismissMissingScreenRecording()
         GrantFlow.start(.screenRecording)
     }
 
-    /// `↩` and `Esc` are the whole keyboard for the panel; the modifiers belong to the
-    /// system.
     private func handleMissingKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard modifiers.isEmpty else { return false }
@@ -224,12 +183,9 @@ final class CaptureSession {
         dragPoint = point
     }
 
-    /// Everything that follows the pointer: the crosshair and the guides, the key
-    /// stage, and the window highlight.
     private func follow(_ point: CGPoint) {
         pointer = point
         if let screen = screen(containing: point), screen.displayID != keyDisplay {
-            // Keys follow the pointer: a stage on another display is not key yet.
             keyDisplay = screen.displayID
             stage.makeKey(on: screen, owner: owner)
         }
@@ -257,7 +213,6 @@ final class CaptureSession {
         }
     }
 
-    /// The region the drag has selected, clamped to the screen it started on.
     var selection: NSRect? {
         guard let origin = dragOrigin, let point = dragPoint, let bounds = dragScreen else { return nil }
         let rect = NSRect(
@@ -269,8 +224,6 @@ final class CaptureSession {
         return rect.width >= 1 && rect.height >= 1 ? rect : nil
     }
 
-    /// Keys the capture claims before the responder chain: `Space`, `F`, `↩`, and
-    /// `Esc`. Modified keys belong to the system and to Slots' menus.
     private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard modifiers.isEmpty else { return false }
@@ -295,7 +248,6 @@ final class CaptureSession {
         }
     }
 
-    /// `F` or `↩`: the whole screen the pointer is on.
     func captureFullScreen() {
         let point = pointer ?? NSEvent.mouseLocation
         guard let screen = screen(containing: point) else {
@@ -317,9 +269,6 @@ final class CaptureSession {
         }
     }
 
-    /// Ends the surface, then reads the frame. The capture's filter leaves Slots'
-    /// own windows out of the image. `rect` is where the Shot came from, in
-    /// AppKit's screen space.
     private func capture(
         origin rect: NSRect,
         on screen: NSScreen?,
@@ -366,9 +315,6 @@ final class CaptureSession {
         keyDisplay = nil
     }
 
-    /// Follows the window under the pointer while in window mode. The answer must
-    /// be the window a click would take, which is the frontmost one at the point:
-    /// a still-highlighted window is not a reason to skip one in front of it.
     private func highlight(at point: CGPoint) {
         let target = ScreenCapture.target(at: ScreenCoordinates.quartz(point))
         guard target?.window != highlightedID else { return }
@@ -380,7 +326,6 @@ final class CaptureSession {
         NSScreen.screens.first { $0.frame.contains(point) }
     }
 
-    /// The screen a captured rect belongs to: the one holding its middle.
     private func screen(holding rect: NSRect) -> NSScreen? {
         screen(containing: CGPoint(x: rect.midX, y: rect.midY))
     }
@@ -389,7 +334,6 @@ final class CaptureSession {
         FileHandle.standardError.write(Data("Slots could not capture: \(error)\n".utf8))
     }
 
-    /// Virtual key codes, which is what a key event carries.
     private enum Key {
         static let space: UInt16 = 49
         static let f: UInt16 = 3

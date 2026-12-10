@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The grant bar's content: the app icon the user drags into System Settings, the
-/// state's copy, and the `×` that closes it.
 struct GrantBar: View {
     let flow: GrantFlow
 
@@ -31,7 +29,6 @@ struct GrantBar: View {
         .help("Drag Slots into the list")
     }
 
-    /// The app icon, and the drag that carries the app itself.
     private var icon: some View {
         Image(nsImage: NSApp.applicationIconImage)
             .resizable()
@@ -43,7 +40,6 @@ struct GrantBar: View {
             .help("Drag Slots into the list")
     }
 
-    /// The `×` closes the bar at any time, whatever state it is in.
     private var close: some View {
         Button { flow.close() } label: {
             Image(systemName: "xmark")

@@ -2,37 +2,27 @@ import AppKit
 import Carbon.HIToolbox
 import Observation
 
-/// Registers the two Hotkeys with Carbon and reports what became of each binding.
 @MainActor
 @Observable
 final class Hotkeys {
-    /// What became of a binding's registration.
     enum State: Equatable {
         case registered
-        /// Another app holds it. The binding stays saved and is retried on the next launch.
         case inUseByAnotherApp
-        /// Open palette is cleared, so nothing is registered and no banner shows.
         case cleared
-        /// Slots won't register it; the reason is what the recorder shows.
         case refused(String)
     }
 
-    /// The one set of registrations in the app: the recorder in Settings rebinds what
-    /// the Hotkeys fire on, so it has to be the same instance.
     static let shared = Hotkeys()
 
     let settings: HotkeySettings
     private(set) var capture: State = .cleared
     private(set) var openPalette: State = .cleared
 
-    /// Runs when a Hotkey fires; set both before `start()`.
     var onCapture: (() -> Void)?
     var onOpenPalette: (() -> Void)?
 
     @ObservationIgnored private var registrations: [HotkeyAction: EventHotKeyRef] = [:]
     @ObservationIgnored private var handler: EventHandlerRef?
-    /// How many holders have the Hotkeys standing down, so the recorder and an open menu can
-    /// each hold them off without releasing the other's hold.
     @ObservationIgnored private var suspensions = 0
 
     /// `'Slts'`, the four-character code Carbon tags Slots's Hotkeys with.
@@ -49,7 +39,6 @@ final class Hotkeys {
         }
     }
 
-    /// Registers both saved bindings and installs the one event handler that serves them.
     func start() {
         installHandler()
         register(.capture)
@@ -70,7 +59,6 @@ final class Hotkeys {
         unregister(.openPalette)
     }
 
-    /// Puts both Hotkeys back on their saved bindings and re-reads what became of each.
     func resume() {
         guard suspensions > 0 else { return }
         suspensions -= 1
@@ -79,11 +67,6 @@ final class Hotkeys {
         register(.openPalette)
     }
 
-    /// Rebinds at runtime: the old binding goes, the new one is registered, the state follows.
-    ///
-    /// Returns the refusal reason and saves nothing when Slots won't register the shortcut,
-    /// including when the other Hotkey already holds it: the old binding stays registered
-    /// and saved.
     @discardableResult
     func rebind(_ action: HotkeyAction, to hotkey: Hotkey) -> String? {
         if let refusal = hotkey.refusal { return refusal }
@@ -97,7 +80,6 @@ final class Hotkeys {
         return nil
     }
 
-    /// Unregisters Open palette and forgets its binding; no banner follows.
     func clearOpenPalette() {
         unregister(.openPalette)
         settings.setOpenPalette(nil)
@@ -113,7 +95,6 @@ final class Hotkeys {
             set(.refused(refusal), for: action)
             return
         }
-        // A duplicate saved by hand: Capture keeps the shortcut and Open palette is refused.
         if action == .openPalette, let refusal = duplicate(hotkey, for: action) {
             set(.refused(refusal), for: action)
             return
@@ -140,7 +121,6 @@ final class Hotkeys {
         UnregisterEventHotKey(reference)
     }
 
-    /// The reason `hotkey` can't go to `action` because the other Hotkey holds it.
     private func duplicate(_ hotkey: Hotkey, for action: HotkeyAction) -> String? {
         let other: HotkeyAction = action == .capture ? .openPalette : .capture
         guard settings.hotkey(for: other) == hotkey else { return nil }
@@ -170,7 +150,6 @@ final class Hotkeys {
         )
     }
 
-    /// Runs the action a Hotkey id stands for; false when the id is not one of ours.
     fileprivate func handle(_ id: EventHotKeyID) -> Bool {
         guard id.signature == Self.signature,
               let action = HotkeyAction(rawValue: id.id)

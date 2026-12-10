@@ -2,48 +2,29 @@ import AppKit
 import SlotsKit
 import SwiftUI
 
-/// The Preview's card: the captured Shot, the countdown to filing, and the actions that
-/// file, comment on, copy, or discard it.
-///
-/// It draws on the stage of the screen the Shot came from, as three surfaces: the glass,
-/// the Shot, and the panes. Each one has its own resting place, and the flights move them
-/// (spec 24, Motion) with the glass travelling with the Shot, so the card reads as the
-/// captured rect changing shape rather than as a new window appearing.
 struct PreviewCard: View {
     let preview: Preview
     let screen: NSScreen
 
-    /// The card's size in points, which is also the region the Preview takes the mouse
-    /// over: the two have to agree, so both read it here.
     static let size = CGSize(width: 320, height: 256)
-    /// The image area's size; the rest of the card is the bar and the actions.
     static let imageSize = CGSize(width: 300, height: 189)
-    /// How far the card sits from the screen's visible top-right corner.
     static let margin: CGFloat = 16
-    /// The card's corner radius, and the Shot's inside it.
     static let cornerRadius: CGFloat = 15
     static let shotCornerRadius: CGFloat = 10
 
-    /// The card's padding, the gap between its rows, and the height of the bar and the
-    /// actions, which is what places them on the card.
     static let padding: CGFloat = 10
     private static let spacing: CGFloat = 8
     private static let countdownHeight: CGFloat = 3
     private static let actionsHeight: CGFloat = 28
-    /// How far a discarded Shot drops, and how much it shrinks on the way.
     private static let drop: CGFloat = 40
     private static let discardScale: CGFloat = 0.8
-    /// The Menu bar icon's corner radius, and the size of the placeholder rect used when
-    /// the icon has not been laid out yet.
     private static let iconCornerRadius: CGFloat = 7
     private static let iconSize = CGSize(width: 22, height: 22)
 
-    /// The space between the screen's top edge and the card.
     static func topInset(on screen: NSScreen) -> CGFloat {
         screen.frame.maxY - screen.visibleFrame.maxY + margin
     }
 
-    /// The space between the screen's right edge and the card; the Dock may sit there.
     static func trailingInset(on screen: NSScreen) -> CGFloat {
         screen.frame.maxX - screen.visibleFrame.maxX + margin
     }
@@ -58,8 +39,6 @@ struct PreviewCard: View {
         .frame(width: screen.frame.width, height: screen.frame.height)
     }
 
-    /// The glass the Shot sits on. It fades in around the Shot as it arrives, travels with
-    /// it, and shrinks into the Menu bar icon when the Shot is filed.
     private var glass: some View {
         Morph(progress: preview.morph, flight: glassFlight) { radius in
             Color.clear
@@ -67,11 +46,7 @@ struct PreviewCard: View {
                 .contentShape(Rectangle())
         }
         .opacity(preview.glassOpacity)
-        // A click anywhere on the card that is not one of its buttons opens the editor, as a
-        // click on the Shot does (spec 24, story 19).
         .onTapGesture { preview.openEditor() }
-        // Hovering pauses the countdown. Entering is noticed by the Preview's poll, which
-        // is what lets this view have the mouse at all; leaving is taken here, at once.
         .onHover { isHovering in
             if !isHovering {
                 preview.pointerLeftCard()
@@ -79,8 +54,6 @@ struct PreviewCard: View {
         }
     }
 
-    /// The Shot itself: one view from the rect it was captured in, to the card, and out
-    /// to the Menu bar icon.
     private var shot: some View {
         Morph(progress: preview.morph, flight: shotFlight) { _ in
             image
@@ -88,8 +61,6 @@ struct PreviewCard: View {
         .opacity(preview.shotOpacity)
     }
 
-    /// A click opens the editor and stops the countdown for good; a drag hands the Shot
-    /// to another app.
     private var image: some View {
         Group {
             if let captured = preview.image {
@@ -106,8 +77,6 @@ struct PreviewCard: View {
         .help("Open the editor")
     }
 
-    /// The countdown and the actions: they fade in once the card has landed and out again
-    /// before a filed Shot leaves.
     private var panes: some View {
         VStack(spacing: Self.spacing) {
             countdown
@@ -128,8 +97,6 @@ struct PreviewCard: View {
             }
         }
         .frame(height: Self.countdownHeight)
-        // The bar is drawn, not touched: a click on it is a click on the card, and opens the
-        // editor like every other part of it (spec 24, story 19).
         .allowsHitTesting(false)
         .accessibilityLabel("Time left before the Shot is filed")
     }
@@ -155,8 +122,6 @@ struct PreviewCard: View {
         .frame(height: Self.actionsHeight)
     }
 
-    /// One of the actions beside the Slot strip: its icon alone, in the same square hit
-    /// frame as a Slot button, so the whole row reads as one line of buttons.
     private func actionButton(
         _ title: String,
         systemImage: String,
@@ -172,7 +137,6 @@ struct PreviewCard: View {
         .accessibilityLabel(title)
     }
 
-    /// One Slot of the strip: a click files the Shot into it and makes it current.
     private func slotButton(_ slot: Int) -> some View {
         let isCurrent = slot == preview.currentSlot
         return Button { preview.file(into: slot) } label: {
@@ -195,7 +159,6 @@ struct PreviewCard: View {
         )
     }
 
-    /// Where the Shot rests inside the card.
     private var imageFrame: CGRect {
         CGRect(
             x: cardFrame.minX + Self.padding,
@@ -205,7 +168,6 @@ struct PreviewCard: View {
         )
     }
 
-    /// Where the countdown and the actions rest, under the Shot.
     private var panesFrame: CGRect {
         CGRect(
             x: cardFrame.minX + Self.padding,
@@ -215,14 +177,11 @@ struct PreviewCard: View {
         )
     }
 
-    /// Where the Shot was captured, in this stage's coordinates.
     private var capturedFrame: CGRect {
         guard let origin = preview.origin else { return cardFrame }
         return local(origin.rect)
     }
 
-    /// Where the glass is on its way: from the captured rect to the card, or from the card
-    /// into the Menu bar icon, or away.
     private var glassFlight: MorphFlight {
         switch preview.phase {
         case .arriving, .resting:
@@ -249,7 +208,6 @@ struct PreviewCard: View {
         }
     }
 
-    /// Where the Shot is on its way: the same flights, inside the glass.
     private var shotFlight: MorphFlight {
         switch preview.phase {
         case .arriving, .resting:
@@ -276,7 +234,6 @@ struct PreviewCard: View {
         }
     }
 
-    /// Where a discarded Shot lands: the same shape, a fifth smaller and 40 pt lower.
     private static func dropped(_ rect: CGRect) -> CGRect {
         CGRect(
             x: rect.midX - rect.width * discardScale / 2,

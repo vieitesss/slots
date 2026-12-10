@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// Settings: one pane, no tabs. The two Hotkey recorders, Open at login, the Screen
-/// Recording status, and the app version at the bottom. There is no About window, so
-/// this is the only place Slots shows its version.
 struct SettingsView: View {
     @State private var loginItem = LoginItem()
-    /// Which Hotkey recorder is listening, if any: one at a time.
     @State private var recording: HotkeyAction?
 
     private var hotkeys: Hotkeys { .shared }
@@ -40,8 +36,6 @@ struct SettingsView: View {
         .task { await permissions.refresh() }
     }
 
-    /// One Hotkey: its recorder, the state registration left it in, and — for Open
-    /// palette only — the clear button. Capture is rebound, never cleared.
     private func hotkeyRow(_ action: HotkeyAction) -> some View {
         SettingsRow(action.name, detail: detail(for: hotkeys.state(for: action))) {
             HStack(spacing: 6) {
@@ -53,8 +47,6 @@ struct SettingsView: View {
         }
     }
 
-    /// What the row says about the binding registration ended up with. A registered
-    /// Hotkey says nothing: the recorder already shows it.
     private func detail(for state: Hotkeys.State) -> String? {
         switch state {
         case .registered: nil
@@ -75,8 +67,6 @@ struct SettingsView: View {
         .help("Clear Open palette")
     }
 
-    /// “Granted”, or “Not granted” with the way to fix it. Grant… starts the drag-bar
-    /// flow, which opens the Screen Recording pane itself.
     private var screenRecordingRow: some View {
         SettingsRow(
             "Screen Recording",
@@ -89,7 +79,6 @@ struct SettingsView: View {
         }
     }
 
-    /// The version and build, from the app's own Info.plist.
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"

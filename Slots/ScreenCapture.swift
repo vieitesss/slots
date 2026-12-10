@@ -3,23 +3,17 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// ScreenCaptureKit behind the three things a capture needs: the window under the
-/// pointer, a region or a whole screen, and one window. The result is a lossless
-/// PNG at the captured pixel resolution, 2× on a Retina display.
 enum ScreenCapture {
     enum Failure: Error {
-        /// The captured image would not encode as a PNG.
         case encoding
     }
 
-    /// One capture, with the size it covered in points so `scale` can be measured.
     struct Captured {
         let image: CGImage
         let points: CGSize
 
         var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
 
-        /// Pixels per point, taken from the image itself rather than assumed.
         var scale: CGFloat { points.width > 0 ? pixelSize.width / points.width : 1 }
 
         func png() throws -> Data {
@@ -69,8 +63,7 @@ enum ScreenCapture {
 
     /// A region, or a whole screen, in AppKit's screen space.
     ///
-    /// The filter leaves out Slots' own windows, so the image never shows the stage
-    /// while screen recorders and screen sharing still do.
+    /// The filter leaves out Slots' own windows, so the image never shows the stage.
     static func captured(region: NSRect) async throws -> Captured? {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let area = ScreenCoordinates.quartz(region)
@@ -98,7 +91,6 @@ enum ScreenCapture {
         return Captured(image: image, points: region.size)
     }
 
-    /// One window, at its own pixel resolution.
     static func captured(window: CGWindowID) async throws -> Captured? {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == window }) else { return nil }
@@ -127,7 +119,6 @@ enum ScreenCapture {
         (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
     }
 
-    /// Pixels per point of the display holding an AppKit screen point.
     private static func scale(at point: CGPoint) -> CGFloat {
         NSScreen.screens.first { $0.frame.contains(point) }?.backingScaleFactor ?? 1
     }

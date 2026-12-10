@@ -2,28 +2,14 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The Hotkey recorder: a click starts it, and the next key press becomes the binding.
-///
-/// The press is read with a local event monitor, which sees the key before the window
-/// does, and the live Hotkeys stand down for as long as the recorder listens: a
-/// registered Hotkey is handled before any window sees its key, so without that a
-/// press of `⌘⇧2` would capture instead of becoming the new binding.
-///
-/// A shortcut Slots won't register saves nothing. The recorder says why in one line
-/// and keeps listening, so the next press can still be the binding.
 struct HotkeyRecorder: View {
     let action: HotkeyAction
     let hotkeys: Hotkeys
-    /// Which recorder of a group is listening. One at a time: two listening would make
-    /// one press two bindings.
     @Binding var recording: HotkeyAction?
 
     @Environment(\.controlActiveState) private var controlActiveState
 
-    /// Why the last press was refused, or nil when there is nothing to explain.
     @State private var hint: String?
-    /// The system's symbolic Hotkeys, read once when the recording starts: they don't
-    /// change under a key press, and a read per press would be a defaults read too many.
     @State private var systemHotkeys: [SymbolicHotkeys.Entry] = []
     @State private var monitor: Any?
 
@@ -48,7 +34,6 @@ struct HotkeyRecorder: View {
         }
     }
 
-    /// The binding as the button prints it, or the invitation while recording.
     private var title: String {
         if isRecording { return "Press keys…" }
         return hotkeys.settings.hotkey(for: action)?.display ?? "Off"
@@ -102,7 +87,6 @@ struct HotkeyRecorder: View {
         }
     }
 
-    /// Esc ends the recording. Everything else is a candidate binding.
     private func record(_ event: NSEvent) {
         guard event.keyCode != UInt16(kVK_Escape) else {
             cancel()
@@ -128,7 +112,6 @@ struct HotkeyRecorder: View {
         stop()
     }
 
-    /// Ends the recording, if this recorder is the one running, and gives the Hotkeys back.
     private func stop() {
         guard isRecording else { return }
         recording = nil
@@ -142,8 +125,6 @@ struct HotkeyRecorder: View {
         self.monitor = nil
     }
 
-    /// The shortcut an event stands for: its virtual key code, what presses it, and
-    /// the modifiers held with it.
     static func hotkey(from event: NSEvent) -> Hotkey {
         Hotkey(
             keyCode: UInt32(event.keyCode),

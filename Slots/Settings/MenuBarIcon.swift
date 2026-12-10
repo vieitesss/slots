@@ -1,34 +1,21 @@
 import AppKit
 
-/// The Menu bar icon: the Slots mark followed by the Current Slot's number, with an orange
-/// dot while Screen Recording is missing.
-///
 /// The mark and number keep the menu bar's own tint while the dot keeps its colour, so the
 /// image is drawn rather than left a template: AppKit tints a template image whole, dot
 /// included. Every draw resolves that tint again, which is what lets the icon follow a
 /// change of appearance.
 enum MenuBarIcon {
-    /// The mark's drawn size. The asset is the app icon's three pills, the lit one at full
-    /// strength and the other two faded, so it reads as the app's logo in one colour.
     private static let markSize = NSSize(width: 12, height: 16)
-    /// The space between the mark and the number.
     private static let gap: CGFloat = 2
-    /// Monospaced digits keep every number the same width, so the icon never resizes as the
-    /// Current Slot changes.
     private static var numberFont: NSFont { .monospacedDigitSystemFont(ofSize: 13, weight: .semibold) }
-    /// The rect every image fills. The tray glyph shares it, so the status item keeps its
-    /// width while the glyph stands in for the number.
     private static let size = NSSize(
         width: markSize.width + gap + ("0" as NSString).size(withAttributes: [.font: numberFont]).width.rounded(.up),
         height: 18
     )
-    /// The tray glyph's drawn size, centred in the icon.
     private static let trayPointSize: CGFloat = 15
-    /// The dot's diameter, and how far its corner sits from the icon's.
     private static let dotSize: CGFloat = 5
     private static let dotInset: CGFloat = 0.5
 
-    /// The mark and the Current Slot's number.
     static func slot(_ number: Int, needsAttention: Bool) -> NSImage {
         image(description: "Slot \(number)", needsAttention: needsAttention) { rect in
             let mark = NSRect(
@@ -42,8 +29,6 @@ enum MenuBarIcon {
         }
     }
 
-    /// The tray glyph a filed Shot lands in. It carries the same dot as the number, so
-    /// a Shot landing while the grant is missing doesn't hide it.
     static func tray(needsAttention: Bool) -> NSImage {
         image(description: "Filed", needsAttention: needsAttention) { rect in
             guard let glyph = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)?
@@ -86,7 +71,6 @@ enum MenuBarIcon {
         target.fill(using: .sourceAtop)
     }
 
-    /// The number in the menu bar's tint, its digit centred on the icon's middle.
     private static func drawNumber(_ number: Int, in rect: NSRect) {
         // `draw(at:)` takes the line's bottom-left; the baseline sits the descender above it.
         let baseline = rect.midY - numberFont.capHeight / 2

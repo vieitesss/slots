@@ -1,15 +1,10 @@
 import Foundation
 import Observation
 
-/// The saved Hotkey bindings, and the only thing that writes them.
-///
-/// Capture always has a binding. Open palette may be cleared, which leaves it
-/// unregistered; a click on the Menu bar icon still opens the palette.
 @MainActor
 @Observable
 final class HotkeySettings {
     private(set) var capture: Hotkey
-    /// nil when Open palette is cleared.
     private(set) var openPalette: Hotkey?
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -19,8 +14,6 @@ final class HotkeySettings {
         case openPalette = "hotkeys.openPalette"
     }
 
-    /// What `UserDefaults` holds: a binding, or a binding that was cleared. Clearing
-    /// must survive a relaunch, so it is stored instead of removed.
     private enum Saved: Codable {
         case hotkey(Hotkey)
         case cleared
@@ -47,13 +40,11 @@ final class HotkeySettings {
         }
     }
 
-    /// Capture is rebound, never cleared.
     func setCapture(_ hotkey: Hotkey) {
         capture = hotkey
         save(.hotkey(hotkey), as: .capture)
     }
 
-    /// nil clears Open palette.
     func setOpenPalette(_ hotkey: Hotkey?) {
         openPalette = hotkey
         save(hotkey.map(Saved.hotkey) ?? .cleared, as: .openPalette)

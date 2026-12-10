@@ -1,16 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// What Capture draws instead of a capture when Screen Recording is off: a glass
-/// panel on the pointer's screen, and a surface on every other screen that closes it.
-///
-/// The panel is centred, so it stays where the user looks while the pointer is over
-/// the app they meant to capture. A click anywhere but the panel closes it, which is
-/// what the transparent catcher under the card is for.
 struct MissingScreenRecordingPanel: View {
     let session: CaptureSession
     let screen: NSScreen
-    /// Whether this is the pointer's screen, the one the card draws on.
     let isCentred: Bool
 
     var body: some View {

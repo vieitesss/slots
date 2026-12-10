@@ -25,8 +25,6 @@ struct SlotsApp: App {
         .windowResizability(.contentSize)
     }
 
-    /// The welcome card opens from `AppDelegate` while the first-launch flag is unset, so
-    /// its scene is suppressed at launch like Settings.
     private var welcomeWindow: some Scene {
         WelcomeWindow.setOpener {
             Activation.activate()
@@ -38,7 +36,6 @@ struct SlotsApp: App {
         .defaultLaunchBehavior(.suppressed)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
-        // Centred on screen every open, rather than where it was last dragged (story 132).
         .defaultPosition(.center)
     }
 }

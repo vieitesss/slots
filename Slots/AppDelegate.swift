@@ -1,7 +1,6 @@
 import AppKit
 import SlotsKit
 
-/// Owns the `Store` and the Menu bar icon. The SwiftUI `App` only declares scenes.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// One stage panel per screen for every transient surface (ADR 0006).
@@ -12,11 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var editor: Editor?
     private var palette: Palette?
     private var statusItem: NSStatusItem?
-    /// Whether the tray glyph has the Menu bar icon while a filed Shot settles.
     private var isShowingTray = false
     private var trayGlyph: Task<Void, Never>?
     private var hotkeys: Hotkeys?
-    /// The pending click, while it awaits the permission read that builds the menu.
     private var clickTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -78,9 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         Task { [editor] in
-            // An open editor holds the last typed Comment in its own pending write, and a
-            // Re-capture's old image until its session ends: both land before the quit's own
-            // write (spec 24, story 150).
             await editor?.finishForQuit()
             do {
                 try await store.flushForQuit()
@@ -99,10 +93,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// The Menu bar icon shows the Slots mark and the Current Slot's number, with an
-    /// orange dot while Screen Recording is missing. Both values are read here, before
-    /// the tray glyph has any say, so a grant that comes or goes redraws the icon in every
-    /// case.
     private func trackCurrentSlot() {
         guard let store else { return }
         withObservationTracking {
@@ -110,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let needsAttention = !Permissions.shared.screenRecording
             showCurrentSlot(slot, needsAttention: needsAttention)
         } onChange: { [weak self] in
-            // Fires before the write lands; re-reading on the next main-actor turn sees it.
+            // Fires before the write lands; the re-read on the next turn sees it.
             Task { @MainActor in self?.trackCurrentSlot() }
         }
     }
@@ -120,20 +110,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.button?.image = MenuBarIcon.slot(slot, needsAttention: needsAttention)
     }
 
-    /// The Menu bar icon's frame in screen space, which is where a filed Shot flies.
     private var iconFrame: NSRect? {
         statusItem?.button?.window?.frame
     }
 
-    /// The Menu bar icon's own rect in screen space, which is the part a click lands on: the
-    /// button's bounds are the icon, wherever the status bar draws it.
     private var iconButtonFrame: NSRect? {
         guard let button = statusItem?.button else { return nil }
         return button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
     }
 
-    /// Shows a tray glyph while a filed Shot lands, then puts the Current Slot back, so
-    /// the Shot visibly goes somewhere.
     private func showTrayGlyph() {
         trayGlyph?.cancel()
         isShowingTray = true
@@ -144,8 +129,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             isShowingTray = false
-            // A plain redraw: the tracking already live from `trackCurrentSlot` read both
-            // values, so a grant that moved during the 600 ms is drawn and stays observed.
             if let slot = store?.library.currentSlot {
                 showCurrentSlot(slot, needsAttention: !Permissions.shared.screenRecording)
             }
@@ -156,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let event = NSApp.currentEvent else { return }
         // The button that was clicked decides, and `⌃` only adds to it: AppKit rewrites a
         // `⌃`-click as a right-mouse click whose flags arrive with no `⌃` left in them, so
-        // reading the modifiers alone sends that click to the palette (spec 24, Menu bar icon).
+        // reading the modifiers alone sends that click to the palette.
         let button: MenuBarClick.Button
         switch event.type {
         case .rightMouseDown, .rightMouseUp, .rightMouseDragged: button = .right
@@ -177,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The menu tracks the mouse in a run loop of its own until it closes, so it is
             // shown from the run loop rather than from the Task: a job parked inside the
             // tracking holds the main actor, and the quit that answers from a job of its own
-            // (spec 24, story 150) would wait for it forever.
+            // would wait for it forever.
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     defer { self.clickTask = nil }
@@ -248,28 +231,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func startCapture(_ sender: Any?) {
-        // A Hotkey or the Capture item pressed while the editor is open acts as Done first,
-        // so switching tasks never loses an edit (spec 24, story 45).
         finishEditor()
         preview?.fileAtOnce()
         captureSession?.start()
     }
 
-    /// The way to fix a missing Screen Recording grant from the menu bar: the same drag
-    /// flow every other Allow… starts.
     @objc private func allowScreenRecording(_ sender: Any?) {
         GrantFlow.start(.screenRecording)
     }
 
-    /// The Capture Hotkey takes the Menu item's path, so a press during a capture
-    /// cancels it.
     func hotkeyCapture() {
         startCapture(nil)
     }
 
     func hotkeyOpenPalette() {
-        // A press while the editor is open acts as Done first, as the Capture Hotkey does
-        // (spec 24, story 45).
         finishEditor()
         // A running capture ends the way Esc would: a permission reading still in flight is
         // dropped instead of drawing over what follows (issue #25).
@@ -277,8 +252,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         palette?.toggle(on: screen(containing: NSEvent.mouseLocation))
     }
 
-    /// Opens the editor for one Shot, with its Comment taking the keys when `focusingComment`.
-    /// The editor owns itself until it ends.
     private func openEditor(
         _ shot: Shot.ID,
         from handover: EditorHandover,
@@ -297,8 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor.open()
     }
 
-    /// Done without a flight, for a Hotkey that needs the stage: the editor's Shot is filed now,
-    /// so what follows starts over an empty stage.
     private func finishEditor() {
         editor?.finishAtOnce()
     }
@@ -307,14 +278,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsWindow.open?()
     }
 
-    /// The menu bar menu's Open Slots: the palette, where the pointer is.
     @objc private func openSlots(_ sender: Any?) {
         palette?.open(on: screen(containing: NSEvent.mouseLocation))
     }
 
-    /// The screen a point is on, which is the one a surface opens on: the pointer's, or the menu
-    /// bar the pointer clicked. `PaletteLayout` owns the rule, so a point in a gap between
-    /// displays opens on the nearest screen (spec 24, story 84).
     private func screen(containing point: CGPoint) -> NSScreen? {
         let screens = NSScreen.screens
         guard let index = PaletteLayout.screenIndex(containing: point, screens: screens.map(\.frame))
@@ -326,19 +293,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    /// The library folder a launch names with `-SlotsRoot <path>`, so a test run keeps its
-    /// Shots and Copies out of the user's own library. Read from the launch arguments only,
-    /// never from saved defaults; without the argument, the default Application Support one.
     private static var launchRoot: URL? {
         let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         guard let path = arguments["SlotsRoot"] as? String else { return nil }
         return URL(filePath: path, directoryHint: .isDirectory)
     }
 
-    /// A refused `library.json` stops launch instead of being overwritten.
-    /// The alert's window is ordered front first: activation requested while
-    /// Slots owns no window is refused, and `runModal` would then show the
-    /// alert behind whatever app was frontmost.
+    /// The alert's window is ordered front first: activation requested while Slots owns
+    /// no window is refused, and `runModal` would then show the alert behind whatever app
+    /// was frontmost.
     private func presentLibraryFailure(_ error: any Error) {
         let alert = NSAlert()
         alert.alertStyle = .critical
