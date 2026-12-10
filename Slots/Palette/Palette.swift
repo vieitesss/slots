@@ -910,6 +910,8 @@ final class Palette {
     /// panel reports a cancel too. What ended the session does instead — `Esc` cancels a drag and
     /// ends its session under the key, where a drop ends it under the mouse up — and where the
     /// pointer is says whether the drop was the panel's own or another app's.
+    ///
+    /// Verified on macOS 27.0.1: re-check the ending event and the pointer after an OS update.
     private func land() {
         defer { endDrag() }
         let isCancelled = NSApp.currentEvent?.type == .keyDown
