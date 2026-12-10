@@ -1,12 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// The versioned shapes of the two JSON files on disk.
-///
-/// These mirror `Library` and `Shot` but carry the `version` field and are the
-/// only place that knows how an older file maps forward.
 enum Documents {
-    /// The version this build writes. Bump it only with a migration in `library()` / `shot()`.
     static let currentVersion = 1
 
     struct LibraryDocument: Codable {
@@ -23,7 +18,6 @@ enum Documents {
         }
 
         func library() throws -> Library {
-            // The five Slots are the model's invariant, whatever the file says.
             guard slots.count == Library.slotCount else {
                 throw StorageError.wrongSlotCount(found: slots.count)
             }
@@ -32,7 +26,6 @@ enum Documents {
             }
             switch version {
             case 0:
-                // v0 predates the Preview: it stored no pending Shot, so there is none to file.
                 return Library(slots: slots, currentSlot: currentSlot, pendingShot: nil)
             case currentVersion:
                 return Library(slots: slots, currentSlot: currentSlot, pendingShot: pendingShot)
@@ -50,7 +43,6 @@ enum Documents {
         var pixelSize: CGSize
         var scale: CGFloat
         var crop: CGRect?
-        /// Optional only so a v0 file, which stored neither Markup nor Comment, still decodes.
         var markup: Markup?
         var comment: String?
 
@@ -85,7 +77,6 @@ enum Documents {
         }
     }
 
-    /// Reads just the `version` of a file, so a newer one is refused before its shape is parsed.
     struct VersionProbe: Decodable {
         var version: Int
     }

@@ -3,19 +3,14 @@ import Foundation
 @testable import SlotsKit
 import Testing
 
-/// The Shot's untouched capture, as the editor reads it to draw its Markup over
-/// (spec 24, story 62).
 @Suite(.serialized)
 @MainActor
 struct OriginalImageTests {
-    /// One red rectangle, small enough to sit inside a 40x30 point capture.
     private let redRect = Mark(
         kind: .rect(frame: CGRect(x: 4, y: 4, width: 6, height: 6)),
         style: .init(filled: true)
     )
 
-    /// The editor's image is the capture, not the flattened one Copy reads: the Markup is drawn
-    /// over it, so a mark stays editable after it is saved.
     @Test func theOriginalIsTheCaptureAndNotTheFlattenedImage() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -28,18 +23,14 @@ struct OriginalImageTests {
         shot.markup.marks = [redRect]
         store.updateShot(shot)
 
-        // The flattened image has the mark drawn into it.
         #expect(try bitmap(try await store.flattenedPNG(for: id)).redCount > 0)
 
-        // The original does not: it is the white capture the mark was drawn on.
         let original = try await store.originalImage(for: id, maxPixelSize: 400)
         #expect(original.width == 40)
         #expect(original.height == 30)
         #expect(try bitmap(original).redCount == 0)
     }
 
-    /// The longest side is `maxPixelSize`, so the editor asks for the size it draws rather than
-    /// the capture's own pixels.
     @Test func theOriginalIsDownsampledToTheLongestSideAskedFor() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -53,7 +44,6 @@ struct OriginalImageTests {
         #expect(original.height == 50)
     }
 
-    /// A Re-capture writes a new capture under a name of its own: the editor reads that one.
     @Test func theOriginalFollowsARecapture() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -70,7 +60,6 @@ struct OriginalImageTests {
         #expect(try bitmap(original).redCount > 0)
     }
 
-    /// A Shot the Store does not hold has no capture to read.
     @Test func aShotTheStoreDoesNotHoldIsAnError() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }

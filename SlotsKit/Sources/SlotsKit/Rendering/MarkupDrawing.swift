@@ -1,21 +1,15 @@
 import CoreGraphics
 import CoreText
 
-/// The highlighter is translucent so what it covers stays readable.
 private let highlighterAlpha: CGFloat = 0.4
-/// A filled text label's corners, in image points.
 private let labelCornerRadius: CGFloat = 4
-/// A filled text label's padding, in image points.
 private let labelPadding: CGFloat = 4
 
 extension Markup {
     /// Draws every mark, back to front, in image points with the origin at the top left.
     ///
-    /// This is the one drawing of Markup. The editor's `Canvas` calls it through
-    /// `withCGContext`, and `Renderer` draws it into the flattened image.
-    ///
-    /// A Loupe magnifies the capture under it, so it needs the capture and its size in points;
-    /// without them it draws only its ring.
+    /// This is the one drawing of Markup. A Loupe magnifies the capture under it, so it needs the
+    /// capture and its size in points; without them it draws only its ring.
     public func draw(in context: CGContext, magnifying image: CGImage? = nil, imageSize: CGSize = .zero) {
         context.saveGState()
         context.setLineCap(.round)
@@ -46,7 +40,6 @@ private extension Markup {
 
         switch mark.kind {
         case .rect(let frame):
-            // A filled shape is opaque: that is what makes a rectangle redaction.
             if style.filled { context.fill(frame) } else { context.stroke(frame) }
         case .ellipse(let frame):
             if style.filled { context.fillEllipse(in: frame) } else { context.strokeEllipse(in: frame) }
@@ -92,7 +85,6 @@ private extension Markup {
         context.fillPath()
     }
 
-    /// The mark's own font size, so the text handle scales the letters and not the label.
     func drawText(_ text: String, in frame: CGRect, fontSize: CGFloat, style: Mark.Style, in context: CGContext) {
         guard !text.isEmpty else { return }
         let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil)
@@ -120,7 +112,6 @@ private extension Markup {
         context.restoreGState()
     }
 
-    /// What is under the centre, at the mark's zoom, inside a round lens.
     func drawLoupe(
         center: CGPoint,
         radius: CGFloat,

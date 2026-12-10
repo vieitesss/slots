@@ -4,7 +4,6 @@ import Foundation
 @testable import SlotsKit
 import Testing
 
-/// Copy, its Comment band, and the temp files it writes (spec 371-406).
 @Suite(.serialized)
 @MainActor
 struct CopyTests {
@@ -33,7 +32,6 @@ struct CopyTests {
         try await store.copy(id)
 
         let copied = try copiedBitmap(pasteboard)
-        // Bitmap row 0 is the top of the PNG: the image keeps the top rows, the band takes the rest.
         let imageHeight = 400
         #expect(copied.width == 900)
         #expect(copied.height > imageHeight, "no band below the image")
@@ -48,7 +46,6 @@ struct CopyTests {
         defer { removeRoot(caches) }
         let pasteboard = Self.privatePasteboard()
 
-        // A Comment of only whitespace is no Comment either.
         let id = try writeShot(
             in: root,
             pixelSize: CGSize(width: 900, height: 400),
@@ -116,13 +113,11 @@ struct CopyTests {
         let item = try #require(items.first)
         let string = try #require(item.string(forType: .fileURL))
         let url = try #require(URL(string: string))
-        // The file is a temp PNG of ours, and the same PNG rides on the item.
         #expect(url.pathExtension == "png")
         #expect(url.path.hasPrefix(caches.standardizedFileURL.path))
         #expect(FileManager.default.fileExists(atPath: url.path))
         let data = try #require(item.data(forType: .png))
         #expect(try bitmap(data).width == 900)
-        // No text: a paste target that takes both would show the Comment twice.
         #expect(item.string(forType: .string) == nil)
         #expect(pasteboard.types?.contains(.string) == false)
     }
@@ -148,7 +143,6 @@ struct CopyTests {
         try await store.copyComment(id)
 
         #expect(pasteboard.string(forType: .string) == comment)
-        // Text only: no file and no image ride along.
         let items = try #require(pasteboard.pasteboardItems)
         #expect(items.count == 1)
         #expect(items[0].string(forType: .fileURL) == nil)
@@ -177,7 +171,6 @@ struct CopyTests {
 
         try await store.copyComment(id)
 
-        // A no-op leaves what was already on the pasteboard alone.
         #expect(pasteboard.string(forType: .string) == "keep me")
     }
 
@@ -206,7 +199,6 @@ struct CopyTests {
 
         let copied = try copiedBitmap(pasteboard)
         #expect(copied.width == 800)
-        // The image keeps the top rows and sits in the middle, so both of its sides are the band's background.
         let imageBottom = 299
         #expect(isBlue(copied.pixel(x: 400, y: imageBottom)))
         #expect(isBlue(copied.pixel(x: 200, y: imageBottom)))
@@ -214,7 +206,6 @@ struct CopyTests {
         #expect(isBandPaper(copied.pixel(x: 199, y: imageBottom)))
         #expect(isBandPaper(copied.pixel(x: 600, y: imageBottom)))
         #expect(isBandPaper(copied.pixel(x: 799, y: imageBottom)))
-        // Below the image the band's own background runs the whole way across.
         let lastRow = copied.height - 1
         for x in [0, 199, 200, 400, 600, 799] {
             #expect(isBandPaper(copied.pixel(x: x, y: lastRow)))
@@ -243,12 +234,10 @@ struct CopyTests {
             return try #require(URL(string: string)).lastPathComponent
         }
         #expect(names == ["login-bug-1.png", "login-bug-2.png"])
-        // A Shot without a Comment still gets its own band: the label alone says where it sits.
         for item in items {
             let data = try #require(item.data(forType: .png))
             let copied = try bitmap(data)
             #expect(copied.width == 800)
-            // Row 0 is the top: the image takes the first 300 rows, the band the rest.
             let imageHeight = 300
             #expect(copied.height > imageHeight, "no band under \(copied.width)x\(copied.height)")
             #expect(hasInk(copied, rows: imageHeight..<copied.height), "no label in the band")
@@ -272,7 +261,6 @@ struct CopyTests {
         try await store.copySlot(3)
         let fromSlot = try copiedBitmap(pasteboard)
 
-        // No label for a Slot of one: the same band as a plain Copy, drawn the same way.
         #expect(fromSlot.width == single.width)
         #expect(fromSlot.height == single.height)
     }
@@ -290,7 +278,6 @@ struct CopyTests {
         try writeLibrary(in: root, slots: [(name: "Login bug", shots: [first, middle, last])])
 
         let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
-        // Marked out of order: a copy still comes in the Slot's order, not the marks'.
         try await store.copyShots([last, first], ofSlot: 1)
 
         let items = try #require(pasteboard.pasteboardItems)
@@ -299,9 +286,7 @@ struct CopyTests {
             let string = try #require(item.string(forType: .fileURL))
             return try #require(URL(string: string)).lastPathComponent
         }
-        // The name keeps the Shot's place in the Slot, not its place among the marks.
         #expect(names == ["login-bug-1.png", "login-bug-3.png"])
-        // A marked Shot without a Comment still gets its band: the label counts the marks.
         for item in items {
             let data = try #require(item.data(forType: .png))
             let copied = try bitmap(data)
@@ -312,8 +297,6 @@ struct CopyTests {
         }
     }
 
-    /// The bands count the marks: a marked Copy of two Shots out of three draws the bands a Slot of
-    /// those two would, so `1/2`… `2/2` and never `1/3`… `3/3`.
     @Test func copyOfMarkedShotsLabelsTheBandsOverTheMarks() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -330,7 +313,6 @@ struct CopyTests {
         try await store.copyShots([first, last], ofSlot: 1)
         let marked = try #require(pasteboard.pasteboardItems)
 
-        // The same two Shots in a Slot of their own, copied the way Copy Slot copies.
         let wholeRoot = try makeRoot()
         defer { removeRoot(wholeRoot) }
         let wholeCaches = try makeRoot()
@@ -370,7 +352,6 @@ struct CopyTests {
         try await store.copyShots([first], ofSlot: 1)
         let marked = try copiedBitmap(pasteboard)
 
-        // No label for one mark: the same band a plain Copy draws.
         #expect(marked.width == copy.width)
         #expect(marked.height == copy.height)
     }
@@ -454,7 +435,6 @@ struct CopyTests {
 
         #expect(files.count == 1)
         #expect(try Data(contentsOf: files[0]) == onPasteboard)
-        // Drag-out gets the same files, and nothing about the pasteboard changes.
         #expect(pasteboard.pasteboardItems?.first?.string(forType: .fileURL) == firstURL)
     }
 
@@ -472,7 +452,6 @@ struct CopyTests {
         let clipboardFolder = try #require(clipboardCopyFolder(pasteboard))
         try setModified(.now.addingTimeInterval(-25 * 60 * 60), of: clipboardFolder)
 
-        // A folder from an older session, a day old and on nobody's clipboard.
         let stale = copies.appending(path: UUID().uuidString.lowercased(), directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
         try setModified(.now.addingTimeInterval(-25 * 60 * 60), of: stale)
@@ -481,14 +460,12 @@ struct CopyTests {
         #expect(FileManager.default.fileExists(atPath: stale.path) == false)
         #expect(FileManager.default.fileExists(atPath: clipboardFolder.path))
 
-        // Every copy sweeps too, and still keeps the folder the pasteboard points at.
         let newer = copies.appending(path: UUID().uuidString.lowercased(), directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: newer, withIntermediateDirectories: true)
         try setModified(.now.addingTimeInterval(-25 * 60 * 60), of: newer)
         try await relaunched.copy(id)
         #expect(FileManager.default.fileExists(atPath: newer.path) == false)
 
-        // That copy replaced the clipboard, so the next one lets the old folder go.
         try await relaunched.copy(id)
         #expect(FileManager.default.fileExists(atPath: clipboardFolder.path) == false)
     }
@@ -500,8 +477,6 @@ struct CopyTests {
         defer { removeRoot(caches) }
         let copies = caches.appending(path: "Copies", directoryHint: .isDirectory)
 
-        // No Comment: a band would draw the Comment, and the first band of a run is a CoreText
-        // font lookup that is not what this test is about.
         let id = try writeShot(
             in: root,
             pixelSize: CGSize(width: 400, height: 300),
@@ -511,8 +486,6 @@ struct CopyTests {
         )
         let store = try Store(root: root, caches: caches, pasteboard: Self.privatePasteboard())
 
-        // Two quick ⌘C presses, or a Copy and a drag-out, sweep the same day-old folders at the same
-        // time: whichever sweep loses the race finds the folder already gone, which is not a failure.
         var failures: [String] = []
         for round in 1...5 {
             var stale: [URL] = []
@@ -550,7 +523,6 @@ struct CopyTests {
         defer { removeRoot(caches) }
         let pasteboard = Self.privatePasteboard()
 
-        // One line far wider than the band, and a Comment that fits in one, on the same Shot.
         let long = try writeShot(
             in: root,
             pixelSize: CGSize(width: 900, height: 400),
@@ -583,7 +555,6 @@ struct CopyTests {
         let pasteboard = Self.privatePasteboard()
 
         let id = try copyShot(in: root, comment: "where am I")
-        // No caches root given: the Store's root is the only one it writes under.
         let store = try Store(root: root, pasteboard: pasteboard)
         try await store.copy(id)
 
@@ -620,7 +591,6 @@ struct CopyTests {
         let elsewhere = try copyShot(in: root, comment: "in another Slot")
         try writeLibrary(in: root, slots: [("Login bug", [first, second]), (nil, [elsewhere])])
 
-        // The other Slot's Shot has a render in flight that finishes only when this test lets it.
         let held = shotFolder(root, elsewhere).appending(path: FlattenedCache.fileName)
         let gate = SeamGate()
         await FlattenedCache.shared.holdSeam(for: held) { point, _ in await gate.reach(point) }
@@ -629,8 +599,6 @@ struct CopyTests {
         let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
         try #require(await gate.next(within: .seconds(5)) == .rendered)
 
-        // Let go well after the copy should be done: a Copy Slot that waits for that render fails
-        // on the flag instead of leaving the suite waiting for it.
         let guardian = Task.detached {
             try? await Task.sleep(for: .seconds(1))
             await release.open()
@@ -658,23 +626,17 @@ struct CopyTests {
     }
 }
 
-// MARK: - Helpers
-
 extension CopyTests {
-    /// Whether the held render has been let go, so a copy that waited for it can be told from one
-    /// that did not.
     private actor GateRelease {
         private(set) var isOpen = false
 
         func open() { isOpen = true }
     }
 
-    /// A pasteboard of its own for each test, so no run reads another's items.
     static func privatePasteboard() -> NSPasteboard {
         NSPasteboard(name: .init(UUID().uuidString))
     }
 
-    /// The image on the pasteboard's first item, read back from its `public.file-url`.
     func copiedBitmapData(_ pasteboard: NSPasteboard) throws -> Data? {        guard let item = pasteboard.pasteboardItems?.first,
               let string = item.string(forType: .fileURL),
               let url = URL(string: string)
@@ -682,7 +644,6 @@ extension CopyTests {
         return try Data(contentsOf: url)
     }
 
-    /// The copy folder the pasteboard's first file URL lives in.
     func clipboardCopyFolder(_ pasteboard: NSPasteboard) -> URL? {
         guard let string = pasteboard.pasteboardItems?.first?.string(forType: .fileURL),
               let url = URL(string: string)
@@ -690,7 +651,6 @@ extension CopyTests {
         return url.deletingLastPathComponent()
     }
 
-    /// A 400x300 Shot of the copy tests' two-tone capture, with the Comment asked for.
     func copyShot(in root: URL, comment: String) throws -> Shot.ID {
         try writeShot(
             in: root,
@@ -705,7 +665,6 @@ extension CopyTests {
         )
     }
 
-    /// The image on the pasteboard's first item, read back from its `public.file-url`.
     func copiedBitmap(_ pasteboard: NSPasteboard) throws -> Bitmap {
         guard let item = pasteboard.pasteboardItems?.first,
               let string = item.string(forType: .fileURL),
@@ -714,7 +673,6 @@ extension CopyTests {
         return try bitmap(Data(contentsOf: url))
     }
 
-    /// Whether any pixel in these rows is dark enough to be band text on the band's background.
     func hasInk(_ image: Bitmap, rows: Range<Int>) -> Bool {
         for y in rows.clamped(to: 0..<image.height) {
             for x in 0..<image.width where isInk(image.pixel(x: x, y: y)) {
@@ -728,7 +686,6 @@ extension CopyTests {
         pixel.red < 200 && pixel.green < 200 && pixel.blue < 200
     }
 
-    /// The band's own light background, never the white of a capture.
     func isBandPaper(_ pixel: (red: UInt8, green: UInt8, blue: UInt8)) -> Bool {
         pixel.red >= 240 && pixel.red < 255 && pixel.blue < pixel.red
     }

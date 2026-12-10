@@ -1,11 +1,6 @@
 import SlotsKit
 import SwiftUI
 
-/// The style bar: glass floating above the selected mark with its inks, its weights, its fill or
-/// zoom, and Delete (spec 24, story 60).
-///
-/// It holds the same controls the swatch's popover does. Changing one restyles the mark and
-/// becomes its tool's remembered style, as one edit; Delete removes the mark, as one edit.
 struct MarkupStyleBar: View {
     let editor: Editor
 
@@ -44,7 +39,6 @@ struct MarkupStyleBar: View {
         )
     }
 
-    /// Delete: removes the selected mark, as one edit (spec 24, story 58).
     private var delete: some View {
         Button { _ = editor.deleteSelectedMark() } label: {
             Image(systemName: "trash")
