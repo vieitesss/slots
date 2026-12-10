@@ -16,7 +16,7 @@ actor FileWriter {
         self.delay = delay
     }
 
-    func schedule(_ url: URL, data: @escaping @Sendable () async -> Data?) {
+    func schedule(_ url: URL, bytesWhenWritten data: @escaping @Sendable () async -> Data?) {
         waiting[url]?.timer.cancel()
         let timer = Task { [delay] in
             try? await Task.sleep(for: delay)

@@ -35,7 +35,7 @@ public final class Store {
     @ObservationIgnored let clipboard: ClipboardWriter
     @ObservationIgnored private let writer: FileWriter
     @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var deleted: [Shot.ID: Deleted] = [:]
+    @ObservationIgnored private var undoableDeletes: [Shot.ID: Deleted] = [:]
     @ObservationIgnored private var writes: [Shot.ID: Task<Void, Never>] = [:]
 
     private struct Deleted {
@@ -187,7 +187,7 @@ public final class Store {
         let data: @Sendable () async -> Data? = { [weak self] in
             await self?.shotJSONForWrite(id)
         }
-        await writer.schedule(storage.shotURL(id), data: data)
+        await writer.schedule(storage.shotURL(id), bytesWhenWritten: data)
     }
 
     private func shotJSONForWrite(_ id: Shot.ID) -> Data? {
@@ -264,18 +264,18 @@ public final class Store {
         var next = library
         next.slots[slot - 1].shots.remove(at: index)
         try commit(next)
-        deleted[id] = Deleted(shot: shot, slot: slot, index: index)
+        undoableDeletes[id] = Deleted(shot: shot, slot: slot, index: index)
         shots[id] = nil
     }
 
     public func undoDelete(_ id: Shot.ID) throws {
-        guard let record = deleted[id] else { return }
+        guard let record = undoableDeletes[id] else { return }
 
         var next = library
         let index = min(record.index, next.slots[record.slot - 1].shots.count)
         next.slots[record.slot - 1].shots.insert(id, at: index)
         try commit(next)
-        deleted[id] = nil
+        undoableDeletes[id] = nil
         shots[id] = record.shot
         // The Shot is back, so its `shot.json` has to reach the disk again: a write that ran
         // while it sat in the undo record found nothing to write.
@@ -285,9 +285,9 @@ public final class Store {
     }
 
     public func finalizeDelete(_ id: Shot.ID) throws {
-        guard deleted[id] != nil else { return }
+        guard undoableDeletes[id] != nil else { return }
         try storage.deleteShot(id)
-        deleted[id] = nil
+        undoableDeletes[id] = nil
     }
 
     public func clearSlot(_ slotNumber: Int) throws {
@@ -317,10 +317,10 @@ public final class Store {
         await settleWrites()
         try await writer.flush()
         await flattenAllShots()
-        for id in deleted.keys {
+        for id in undoableDeletes.keys {
             try storage.deleteShot(id)
         }
-        deleted.removeAll()
+        undoableDeletes.removeAll()
     }
 
     func slotHolding(_ id: Shot.ID) -> Int? {
@@ -335,7 +335,7 @@ public final class Store {
         library = next
         let url = storage.libraryURL
         let data: @Sendable () async -> Data? = { [weak self] in try? await self?.libraryJSON() }
-        await writer.schedule(url, data: data)
+        await writer.schedule(url, bytesWhenWritten: data)
     }
 
     private func settleWrites() async {
