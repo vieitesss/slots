@@ -82,7 +82,9 @@ final class Palette {
     private var dragNumber = 0
 
     private struct DragCopy {
-        var file: URL?
+        /// The files this drag has rendered, by Shot: macOS reads a drag's file more than once,
+        /// and every read after the first is given what the drag already rendered.
+        var files: [Shot.ID: URL] = [:]
         /// Whether another app took the drag's frame, which keeps the Copy it rendered.
         var delivered = false
         /// Whether the drag is over, which is when its Copy can be settled.
@@ -804,7 +806,7 @@ final class Palette {
         dragNumber += 1
         let number = dragNumber
         // A Copy still to come belongs to this drag or the one before it: older ones never came.
-        dragCopies = dragCopies.filter { $0.value.file != nil || $0.key >= number - 2 }
+        dragCopies = dragCopies.filter { !$0.value.files.isEmpty || $0.key >= number - 2 }
         writeComment()
         return ids.map { id in
             ShotDragFile(id: id) { [weak self] in
@@ -814,12 +816,21 @@ final class Palette {
         }
     }
 
-    /// The file Copy renders for one Shot, made when a drop asks for it.
+    /// The file Copy renders for one Shot, made once for its drag: macOS reads a drag's file more
+    /// than once, and every read after the first is given the file the drag already rendered.
+    ///
+    /// A file that is no longer there is rendered again, since a destination may move what it was
+    /// handed and there would then be nothing left to hand over.
     private func shotFile(_ id: Shot.ID, drag number: Int) async throws -> URL {
+        if let file = dragCopies[number]?.files[id], FileManager.default.fileExists(atPath: file.path) {
+            return file
+        }
+        // The render this one replaces has nothing left to hand over, so its folder goes now.
+        if let stale = dragCopies[number]?.files[id] { discard(stale) }
         guard let file = try await store.copyFiles(for: id).first else {
             throw PaletteDragError.noFile
         }
-        dragCopies[number, default: DragCopy()].file = file
+        dragCopies[number, default: DragCopy()].files[id] = file
         settleDragCopy(number)
         return file
     }
@@ -919,7 +930,7 @@ final class Palette {
     }
 
     /// The drag in flight is over, and whether another app took its frame: the two are recorded
-    /// together because the Copy it rendered waits on both.
+    /// together because the Copies it rendered wait on both.
     private func endDragCopies(kept: Bool) {
         var copy = dragCopies[dragNumber, default: DragCopy()]
         copy.ended = true
@@ -931,9 +942,9 @@ final class Palette {
     /// A drag's Copy is settled once the drag has ended and the Copy it rendered is known, and is
     /// thrown away unless another app took the drag's frame (spec 24, Drag-out).
     private func settleDragCopy(_ number: Int) {
-        guard let copy = dragCopies[number], copy.ended, let file = copy.file else { return }
+        guard let copy = dragCopies[number], copy.ended, !copy.files.isEmpty else { return }
         dragCopies[number] = nil
-        if !copy.delivered { discard(file) }
+        if !copy.delivered { copy.files.values.forEach(discard) }
     }
 
     /// The Copy goes, folder and all, so nothing a Shot's drag does inside the panel is left in the
