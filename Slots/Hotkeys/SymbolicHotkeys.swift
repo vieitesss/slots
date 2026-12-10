@@ -1,28 +1,22 @@
 import Foundation
 
-/// The system's own symbolic Hotkeys, so the recorder can refuse them and name their owner.
-///
 /// They live in the `com.apple.symbolichotkeys` defaults domain, under
 /// `AppleSymbolicHotKeys`, keyed by symbolic hotkey id.
 enum SymbolicHotkeys {
-    /// One enabled entry from the domain.
     struct Entry: Equatable, Sendable {
         var keyCode: UInt32
         var modifiers: Hotkey.Modifiers
-        /// The macOS feature that owns it, or nil for entries Slots can't name.
         var owner: String?
     }
 
     static let domain = "com.apple.symbolichotkeys"
 
-    /// The enabled entries. An unreadable domain yields none, so recording stays possible.
     static func current(defaults: UserDefaults? = nil) -> [Entry] {
         let defaults = defaults ?? UserDefaults(suiteName: domain)
         guard let apple = defaults?.dictionary(forKey: "AppleSymbolicHotKeys") else { return [] }
         return entries(from: apple)
     }
 
-    /// The owner of the enabled entry `hotkey` matches, or nil when the system holds no such shortcut.
     static func conflict(for hotkey: Hotkey, in entries: [Entry]) -> String? {
         guard let match = entries.first(where: {
             $0.keyCode == hotkey.keyCode && $0.modifiers == hotkey.modifiers
@@ -30,8 +24,6 @@ enum SymbolicHotkeys {
         return match.owner ?? "macOS"
     }
 
-    /// Reads the enabled entries out of the `AppleSymbolicHotKeys` dictionary.
-    ///
     /// A parameter triple is `(character, virtual key code, NSEvent modifier flags)`;
     /// a disabled entry is not a conflict, because macOS never fires it.
     static func entries(from apple: [String: Any]) -> [Entry] {
@@ -49,7 +41,6 @@ enum SymbolicHotkeys {
         }
     }
 
-    /// The macOS features Slots can name. An id missing here still conflicts, as "macOS".
     private static let owners: [String: String] = [
         "28": "Save picture of screen as a file",
         "29": "Copy picture of screen to the clipboard",

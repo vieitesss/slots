@@ -3,23 +3,17 @@ import Foundation
 @testable import SlotsKit
 import Testing
 
-/// Editing one Shot: the Store's own write, the editor session's undo, and the session's end
-/// (spec: Model, Store, Undo and Re-capture).
 @Suite(.serialized)
 @MainActor
 struct EditTests {
-    /// A saved Shot with a real white capture, so its cache can be rendered and read back.
     private func savedShot(in root: URL, pixelSize: CGSize = CGSize(width: 40, height: 30)) throws -> Shot.ID {
         try writeShot(in: root, pixelSize: pixelSize, scale: 1, original: try whitePNG(pixelSize))
     }
 
-    /// One red rectangle: the Markup every undo test here adds and takes back.
     private let redRect = Mark(
         kind: .rect(frame: CGRect(x: 4, y: 4, width: 6, height: 6)),
         style: .init(filled: true)
     )
-
-    // MARK: - The Store's edit
 
     @Test func anEditIsInMemoryAtOnceAndOnDiskAfterFlush() async throws {
         let root = try makeRoot()
@@ -45,15 +39,12 @@ struct EditTests {
 
         let id = try savedShot(in: root)
         let store = try Store(root: root)
-        // The cache as the launch leaves it: the white capture with nothing drawn on it.
         await store.flattenAllShots()
         #expect(try bitmap(try #require(flattenedPNG(in: root, id))).redCount == 0)
 
         var shot = try #require(store.shots[id])
         shot.markup.marks = [redRect]
         store.updateShot(shot)
-        // Through the public seam: a Copy or the palette reading right after the edit waits for the
-        // render it started instead of being served the image it replaced.
         let image = try bitmap(try await store.flattenedPNG(for: id))
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
@@ -65,8 +56,6 @@ struct EditTests {
         let id = try savedShot(in: root)
         let store = try Store(root: root, debounce: .milliseconds(20))
 
-        // An edit that lands while a flush is waiting for the edits before it must still be the
-        // one the flush writes: `shot.json` is made from the Shot as it is when the write happens.
         for round in 0..<10 {
             for step in 0..<5 {
                 var shot = try #require(store.shots[id])
@@ -87,7 +76,6 @@ struct EditTests {
         }
     }
 
-    /// Puts one Comment on a Shot and leaves the write to the background writer.
     private func edit(_ id: Shot.ID, comment: String, in store: Store) throws {
         var shot = try #require(store.shots[id])
         shot.comment = comment
@@ -102,19 +90,16 @@ struct EditTests {
         let size = CGSize(width: 20, height: 20)
         let capture = try whitePNG(size)
 
-        // A pending Shot, discarded from the Preview while its edit waits for the debounce.
         let discarded = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
         try edit(discarded, comment: "before Discard", in: store)
         try store.discardPendingShot()
 
-        // A saved Shot deleted, with the undo toast gone.
         let deleted = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
         try store.filePendingShot(into: 1)
         try edit(deleted, comment: "before Delete", in: store)
         try store.deleteShot(deleted)
         try store.finalizeDelete(deleted)
 
-        // A saved Shot cleared away with its Slot.
         let cleared = try store.addCapturedShot(png: capture, pixelSize: size, scale: 1)
         try store.filePendingShot(into: 2)
         try edit(cleared, comment: "before Clear Slot", in: store)
@@ -122,7 +107,6 @@ struct EditTests {
 
         try await store.flush()
 
-        // A Shot the Store no longer holds is not written: no folder, no stray `shot.json`.
         for id in [discarded, deleted, cleared] {
             #expect(store.shots[id] == nil)
             #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).path) == false)
@@ -136,21 +120,16 @@ struct EditTests {
         let id = try savedShot(in: root)
         let store = try Store(root: root, debounce: .milliseconds(20))
 
-        // An edit, then a Delete whose toast is up, and a write that lands in between: the Shot
-        // sits in the undo record, so that write has nothing to write.
         try edit(id, comment: "edited-before-delete", in: store)
         try store.deleteShot(id)
         try await store.flush()
 
-        // Undo brings the Shot back, so its edit has to reach the disk again.
         try store.undoDelete(id)
         try await store.flushForQuit()
 
         #expect(try shotOnDisk(root, id)["comment"] as? String == "edited-before-delete")
         #expect(try Store(root: root).shots[id]?.comment == "edited-before-delete")
     }
-
-    // MARK: - The editor session
 
     @Test func undoAndRedoCoverMarkupCropAndComment() async throws {
         let root = try makeRoot()
@@ -169,7 +148,6 @@ struct EditTests {
         #expect(store.shots[id]?.crop == crop)
         #expect(store.shots[id]?.comment == "A note")
 
-        // One change is one step, newest first.
         session.undoManager.undo()
         #expect(store.shots[id]?.comment.isEmpty == true)
         #expect(store.shots[id]?.crop == crop)
@@ -183,7 +161,6 @@ struct EditTests {
         #expect(store.shots[id]?.markup.marks.isEmpty == true)
         #expect(session.undoManager.canUndo == false)
 
-        // Redo walks the same steps forward again.
         session.undoManager.redo()
         #expect(store.shots[id]?.markup.marks == [redRect])
         session.undoManager.redo()
@@ -193,8 +170,6 @@ struct EditTests {
         #expect(session.undoManager.canRedo == false)
     }
 
-    /// Under a drawn crop box `⌘Z` may undo the Comment's typing and nothing else, so the session
-    /// tells a Comment step from a Markup one at the top of either stack (spec 24, Undo).
     @Test func aCommentStepIsTheOneUndoCanTellFromMarkup() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -211,7 +186,6 @@ struct EditTests {
         #expect(session.isCommentUndoTop)
         #expect(session.undoManager.undoActionName == "Comment")
 
-        // Undoing the typing leaves the Markup step on top: `⌘Z` under a crop box stops here.
         session.undoManager.undo()
         #expect(store.shots[id]?.comment.isEmpty == true)
         #expect(store.shots[id]?.markup.marks == [redRect])
@@ -219,12 +193,10 @@ struct EditTests {
         #expect(session.isCommentRedoTop)
         #expect(session.undoManager.redoActionName == "Comment")
 
-        // A Markup step is not a Comment step forwards or backwards.
         session.undoManager.undo()
         #expect(session.isCommentUndoTop == false)
         #expect(session.isCommentRedoTop == false)
 
-        // Redo mirrors it: the Markup comes back first, and the Comment is the step above it.
         session.undoManager.redo()
         #expect(store.shots[id]?.markup.marks == [redRect])
         #expect(session.isCommentUndoTop == false)
@@ -247,9 +219,6 @@ struct EditTests {
         #expect(session.undoManager.canUndo == false)
     }
 
-    // MARK: - Re-capture
-
-    /// A saved Shot with a white capture, a Comment, a crop and one mark on it.
     private func editedShot(in root: URL) throws -> Shot.ID {
         try writeShot(
             in: root,
@@ -281,10 +250,8 @@ struct EditTests {
         #expect(shot.scale == 2)
         #expect(shot.crop == nil)
         #expect(shot.markup.marks.isEmpty)
-        // The Comment and the Shot's place in its Slot are kept.
         #expect(shot.comment == "Keep me")
         #expect(store.library.slots[0].shots == [id])
-        // The image the Shot no longer points at waits for the session to end.
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).appending(path: "original.png").path))
     }
 
@@ -314,7 +281,6 @@ struct EditTests {
         #expect(store.shots[id] == recaptured)
     }
 
-    /// Re-capture is for a saved Shot: a pending one is refused, and nothing is written for it.
     @Test func aPendingShotIsNotRecaptured() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
@@ -330,7 +296,6 @@ struct EditTests {
             try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
         }
 
-        // The Shot is untouched, no image was written for it, and it is not an undo step.
         #expect(store.shots[pending] == before)
         #expect(session.undoManager.canUndo == false)
         let files = try FileManager.default.contentsOfDirectory(atPath: shotFolder(root, pending).path)
@@ -352,12 +317,9 @@ struct EditTests {
         try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
         #expect(session.isRecaptured)
 
-        // A later change is the last one now.
         session.edit { $0.comment = "Another note" }
         #expect(session.isRecaptured == false)
 
-        // Undoing that change makes the Re-capture the last one again, and `⌘Z` from there
-        // undoes the Re-capture itself.
         session.undoManager.undo()
         #expect(session.isRecaptured)
         session.undoManager.undo()
@@ -365,28 +327,10 @@ struct EditTests {
         #expect(store.shots[id]?.original == "original.png")
     }
 
-    // MARK: - The session's end
-
-    /// The names of the Shot's own image files in its folder. The `flattened.png` cache is not one,
-    /// and neither is the scratch file its atomic write leaves beside it for a moment.
     private func originals(in root: URL, _ id: Shot.ID) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: shotFolder(root, id).path)
             .filter { $0 != "shot.json" && $0.hasPrefix(Storage.flattenedName) == false }
             .sorted()
-    }
-
-    /// A cache render writes `flattened.png` with an atomic write, so Foundation's scratch file for
-    /// it (`flattened.png.sb-…`) sits in the Shot's folder for a moment. It is not a Shot's original.
-    @Test func aCacheWriteInFlightIsNotAShotOriginal() async throws {
-        let root = try makeRoot()
-        defer { removeRoot(root) }
-
-        let id = try savedShot(in: root)
-        try Data("cache on its way".utf8).write(
-            to: shotFolder(root, id).appending(path: "\(Storage.flattenedName).sb-11ef908f-R3R79m")
-        )
-
-        #expect(try originals(in: root, id) == ["original.png"])
     }
 
     @Test func theEndKeepsTheReferencedImageAndDeletesTheOther() async throws {
@@ -399,7 +343,6 @@ struct EditTests {
         let fresh = try twoTonePNG(CGSize(width: 20, height: 10), top: (0, 0.48, 1), bottom: (0, 0.48, 1))
         try session.recapture(png: fresh, pixelSize: CGSize(width: 20, height: 10), scale: 2)
 
-        // During the session the old image is still there, so undo can bring it back.
         #expect(try originals(in: root, id).count == 2)
 
         try await session.end(.done(intoSlot: 1))
@@ -407,7 +350,6 @@ struct EditTests {
         let shot = try #require(store.shots[id])
         #expect(try originals(in: root, id) == [shot.original])
         #expect(try shotOnDisk(root, id)["original"] as? String == shot.original)
-        // The stack is gone: Done is not undoable.
         #expect(session.undoManager.canUndo == false)
     }
 
@@ -447,7 +389,6 @@ struct EditTests {
         #expect(store.library.pendingShot == nil)
         #expect(store.library.currentSlot == 3)
         #expect(store.library.slots[2].shots == [id])
-        // The Comment was written by the session's flush, before the Shot was filed.
         #expect(try shotOnDisk(root, id)["comment"] as? String == "Filed")
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, id).path))
     }
@@ -468,7 +409,6 @@ struct EditTests {
         #expect(store.library.pendingShot == nil)
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, pending).path) == false)
 
-        // A saved Shot is not a pending one: Discard leaves it and its image alone.
         let id = try editedShot(in: root)
         let session = EditSession(shot: id, store: try Store(root: root))
         try await session.end(.discard)

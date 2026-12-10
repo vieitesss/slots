@@ -2,20 +2,12 @@ import AppKit
 import SlotsKit
 import SwiftUI
 
-/// The editor's glass: the sheet that grew out of the Preview's card, with the Shot, the
-/// Comment, and the control row inside it, and the tool column beside it (spec 24, Editor).
-///
-/// It draws on the stage of the screen the Shot came from, the same way the Preview's card
-/// does, in the stage's coordinates: the screen's top-left corner is (0, 0) and y grows down.
 struct EditorSheet: View {
     let editor: Editor
     let screen: NSScreen
 
-    /// The card's corners and the Menu bar icon's, the two shapes the sheet shares with the
-    /// surfaces it lands from and into.
     private static let iconCornerRadius: CGFloat = 7
     private static let iconSize = CGSize(width: 22, height: 22)
-    /// How far a discarded sheet drops, and how much it shrinks on the way.
     private static let drop: CGFloat = 40
     private static let discardScale: CGFloat = 0.8
 
@@ -32,10 +24,6 @@ struct EditorSheet: View {
         .frame(width: screen.frame.width, height: screen.frame.height)
     }
 
-    // MARK: - Surfaces
-
-    /// The sheet: it grows out of the card, and shrinks into the Menu bar icon when the Shot is
-    /// filed. A click on it gives the editor the keys back.
     private var glass: some View {
         Morph(progress: editor.morph, flight: glassFlight) { radius in
             Color.clear
@@ -46,8 +34,6 @@ struct EditorSheet: View {
         .onTapGesture { editor.takeKeys() }
     }
 
-    /// The Shot itself: one view from inside the card to its place in the sheet, and out to the
-    /// Menu bar icon.
     private var shot: some View {
         Morph(progress: editor.morph, flight: shotFlight) { _ in
             image
@@ -60,20 +46,13 @@ struct EditorSheet: View {
             if editor.image == nil {
                 Rectangle().fill(Color.primary.opacity(0.08))
             }
-            // The Shot and its Markup, drawn the way Copy draws them.
             MarkupCanvas(editor: editor)
-            // The mark being typed in place: the canvas leaves it to this field, which draws the
-            // letters and the caret where the mark's box is (spec 24, story 53).
             if let mark = editor.editingText {
                 MarkupTextView(editor: editor, mark: mark)
             }
         }
     }
 
-    /// The crop box over the whole image while the Crop tool has the sheet: it takes the drag, so
-    /// the canvas under it keeps the marks on show, and it is out here rather than inside the Shot
-    /// so that it takes the drag in the room around the image too, where the handles at the
-    /// image's edge are grabbed (spec 24, stories 65-67).
     @ViewBuilder private var cropOverlay: some View {
         if editor.isCropping {
             CropOverlay(editor: editor)
@@ -83,8 +62,6 @@ struct EditorSheet: View {
         }
     }
 
-    /// The tool column, the Comment, the control row, and the style bar: they fade in behind the
-    /// opening flight and out again before the sheet leaves.
     private var panes: some View {
         ZStack {
             toolColumn
@@ -94,12 +71,9 @@ struct EditorSheet: View {
         }
         .frame(width: screen.frame.width, height: screen.frame.height)
         .opacity(editor.panesOpacity)
-        // Nothing in the sheet takes a click until it has landed.
         .allowsHitTesting(editor.phase == .editing)
     }
 
-    /// The tool column: glass, with the tools, the colour swatch, and Crop inside it. It fades in
-    /// with the Comment and the control row, and nothing in it takes a click on its own.
     private var toolColumn: some View {
         ToolColumn(editor: editor)
             .glassEffect(
@@ -127,9 +101,6 @@ struct EditorSheet: View {
             .position(x: frames.controls.midX, y: frames.controls.midY)
     }
 
-    /// The style bar above the selected mark: the inks, the weights, the fill or zoom, and Delete
-    /// for the mark the sheet has selected (spec 24, story 60). The editor works out where it
-    /// floats, so it stays inside the sheet at the edges.
     @ViewBuilder private var styleBar: some View {
         if let frame = editor.styleBarFrame {
             MarkupStyleBar(editor: editor)
@@ -137,10 +108,6 @@ struct EditorSheet: View {
         }
     }
 
-    // MARK: - Flights
-
-    /// Where the glass is on its way: out of the Preview's card into the sheet, into the Menu
-    /// bar icon, or away (spec 24, Motion).
     private var glassFlight: MorphFlight {
         switch editor.phase {
         case .opening, .editing:
@@ -167,7 +134,6 @@ struct EditorSheet: View {
         }
     }
 
-    /// Where the Shot is on its way: the same flights, inside the glass.
     private var shotFlight: MorphFlight {
         switch editor.phase {
         case .opening, .editing:
@@ -194,7 +160,6 @@ struct EditorSheet: View {
         }
     }
 
-    /// Where a discarded Shot lands: the same shape, a fifth smaller and 40 pt lower.
     private static func dropped(_ rect: CGRect) -> CGRect {
         CGRect(
             x: rect.midX - rect.width * discardScale / 2,
@@ -204,11 +169,6 @@ struct EditorSheet: View {
         )
     }
 
-    /// Where a filed Shot lands: the Menu bar icon, in this stage's coordinates.
-    ///
-    /// The icon is the app's status item. When it sits on another screen the Shot would fly off
-    /// this one, so the icon's place in the menu bar is copied onto this screen and the Shot
-    /// still lands in the corner beside the menu bar.
     private var iconFrame: CGRect {
         guard let icon = editor.iconFrame?() else {
             return CGRect(
@@ -231,7 +191,6 @@ struct EditorSheet: View {
         ))
     }
 
-    /// A rect in AppKit's screen space, in this stage's coordinates.
     private func local(_ rect: NSRect) -> CGRect {
         CGRect(
             x: rect.minX - screen.frame.minX,

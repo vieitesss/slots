@@ -3,23 +3,17 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// ScreenCaptureKit behind the three things a capture needs: the window under the
-/// pointer, a region or a whole screen, and one window. The result is a lossless
-/// PNG at the captured pixel resolution, 2× on a Retina display.
 enum ScreenCapture {
     enum Failure: Error {
-        /// The captured image would not encode as a PNG.
         case encoding
     }
 
-    /// One capture, with the size it covered in points so `scale` can be measured.
     struct Captured {
         let image: CGImage
         let points: CGSize
 
         var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
 
-        /// Pixels per point, taken from the image itself rather than assumed.
         var scale: CGFloat { points.width > 0 ? pixelSize.width / points.width : 1 }
 
         func png() throws -> Data {
@@ -36,16 +30,12 @@ enum ScreenCapture {
         }
     }
 
-    /// What a click would capture, with the frame in AppKit's screen space.
     struct Target {
         let window: CGWindowID
         let frame: NSRect
     }
 
-    /// The frontmost normal window under a point in Quartz's screen space.
-    ///
-    /// `CGWindowListCopyWindowInfo` is what knows the stacking order; the menu
-    /// bar, the Dock, and Slots' own windows are not candidate targets.
+    /// `CGWindowListCopyWindowInfo` is what knows the stacking order.
     static func target(at point: CGPoint) -> Target? {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
@@ -67,22 +57,32 @@ enum ScreenCapture {
         return nil
     }
 
-    /// A region, or a whole screen, in AppKit's screen space.
     static func captured(region: NSRect) async throws -> Captured? {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let area = ScreenCoordinates.quartz(region)
+        guard let display = content.displays.first(where: {
+            $0.frame.contains(CGPoint(x: area.midX, y: area.midY))
+        }) else { return nil }
+        let own = ProcessInfo.processInfo.processIdentifier
+        let filter = SCContentFilter(
+            display: display,
+            excludingApplications: content.applications.filter { $0.processID == own },
+            exceptingWindows: []
+        )
         let configuration = SCScreenshotConfiguration()
         configuration.showsCursor = false
+        configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         let scale = scale(at: CGPoint(x: region.midX, y: region.midY))
         configuration.width = max(1, Int((region.width * scale).rounded()))
         configuration.height = max(1, Int((region.height * scale).rounded()))
         let output = try await SCScreenshotManager.captureScreenshot(
-            rect: ScreenCoordinates.quartz(region),
+            contentFilter: filter,
             configuration: configuration
         )
         guard let image = output.sdrImage else { return nil }
         return Captured(image: image, points: region.size)
     }
 
-    /// One window, at its own pixel resolution.
     static func captured(window: CGWindowID) async throws -> Captured? {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == window }) else { return nil }
@@ -100,18 +100,12 @@ enum ScreenCapture {
         return Captured(image: image, points: frame.size)
     }
 
-    /// Whether Slots may read other apps' windows, which is what Screen Recording
-    /// allows. The permission is granted per signed build, never per launch.
-    ///
     /// `SCShareableContent` is the check: `CGPreflightScreenCaptureAccess` caches the
     /// value it read at launch, so it keeps saying no after a grant until a relaunch.
-    /// Slots never asks for the permission itself; the user grants it by dragging the
-    /// app into System Settings.
     static func hasAccess() async -> Bool {
         (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
     }
 
-    /// Pixels per point of the display holding an AppKit screen point.
     private static func scale(at point: CGPoint) -> CGFloat {
         NSScreen.screens.first { $0.frame.contains(point) }?.backingScaleFactor ?? 1
     }

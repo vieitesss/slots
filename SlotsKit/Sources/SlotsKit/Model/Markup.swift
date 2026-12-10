@@ -12,7 +12,6 @@ public struct Markup: Codable, Equatable, Sendable {
     }
 }
 
-/// One editable mark. Its kind carries the geometry.
 public struct Mark: Codable, Equatable, Sendable, Identifiable {
     public typealias ID = UUID
 
@@ -34,11 +33,9 @@ extension Mark {
         case ellipse(frame: CGRect)
         case line(from: CGPoint, to: CGPoint)
         case arrow(from: CGPoint, to: CGPoint)
-        /// The frame is the text's box; `fontSize` is its own so the text handle can scale it freely.
+        /// The frame is the text's box; `fontSize` is the text's own.
         case text(text: String, frame: CGRect, fontSize: CGFloat)
-        /// A freehand stroke.
         case pen(points: [CGPoint])
-        /// A wide translucent freehand stroke.
         case highlighter(points: [CGPoint])
         /// A round lens centred on what it magnifies; the zoom is in the style.
         case loupe(center: CGPoint, radius: CGFloat)
@@ -71,7 +68,6 @@ public enum Weight: String, Codable, CaseIterable, Sendable {
     case thin, medium, thick
 }
 
-/// How much a loupe magnifies what is under its centre.
 public enum Zoom: Double, Codable, CaseIterable, Sendable {
     case x1_5 = 1.5
     case x2 = 2

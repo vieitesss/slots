@@ -1,8 +1,6 @@
 import SlotsKit
 
-/// The tool column's tools, with the key each one answers to (spec 24, stories 46-47).
 enum MarkupTool: CaseIterable {
-    /// Picks existing marks; draws nothing itself.
     case select
     case rectangle
     case ellipse
@@ -12,22 +10,16 @@ enum MarkupTool: CaseIterable {
     case pen
     case highlighter
     case loupe
-    /// Crop is its own mode: the tool column keeps its place under a divider.
     case crop
 
-    /// The tools that draw a mark, in the column's order between Select and the colour swatch.
     static let drawing: [MarkupTool] = [
         .rectangle, .ellipse, .line, .arrow, .text, .pen, .highlighter, .loupe,
     ]
 
-    /// The column's order: Select, the eight drawing tools, then the swatch, a divider, and Crop.
     static let column: [MarkupTool] = [.select] + drawing
 
-    /// Whether the tool draws a mark. A drawing tool draws one and goes back to Select
-    /// (spec 24, story 48).
     var isDrawing: Bool { Self.drawing.contains(self) }
 
-    /// The left-hand key that picks the tool: `V R E S A T D F Z`, and `C` for Crop.
     var key: Character {
         switch self {
         case .select: "v"
@@ -43,13 +35,11 @@ enum MarkupTool: CaseIterable {
         }
     }
 
-    /// The tool `key` picks, in either case: the keys are unshifted letters.
     static func tool(for key: Character) -> MarkupTool? {
         let key = Character(key.lowercased())
         return allCases.first { $0.key == key }
     }
 
-    /// The symbol the column shows the tool with.
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
@@ -65,7 +55,6 @@ enum MarkupTool: CaseIterable {
         }
     }
 
-    /// The tool's name, for its help tag.
     var name: String {
         switch self {
         case .select: "Select"
@@ -81,18 +70,14 @@ enum MarkupTool: CaseIterable {
         }
     }
 
-    /// The style a tool's marks draw with until the swatch changes it: the highlighter starts
-    /// yellow, and every other tool starts in the model's default ink (spec 24, story 54).
     var defaultStyle: Mark.Style {
         self == .highlighter ? Mark.Style(ink: .yellow) : Mark.Style()
     }
 
-    /// What every drawing tool draws with before any style is chosen.
     static var defaultStyles: [MarkupTool: Mark.Style] {
         Dictionary(uniqueKeysWithValues: drawing.map { ($0, $0.defaultStyle) })
     }
 
-    /// The tool that draws a mark of `kind`, which is what a mark's style belongs to.
     static func tool(for kind: Mark.Kind) -> MarkupTool {
         switch kind {
         case .rect: .rectangle
