@@ -16,11 +16,6 @@ struct Bitmap {
         return (bytes[offset], bytes[offset + 1], bytes[offset + 2])
     }
 
-    /// Whether any pixel near a point is red enough to be a mark, not a background.
-    func hasRed(near point: CGPoint, radius: Int = 4) -> Bool {
-        anyPixel(near: point, radius: radius, where: isRed)
-    }
-
     /// Whether any pixel near a point is drawn on, on a white capture.
     func hasInk(near point: CGPoint, radius: Int = 4) -> Bool {
         anyPixel(near: point, radius: radius) { $0.red < 245 || $0.green < 245 || $0.blue < 245 }
