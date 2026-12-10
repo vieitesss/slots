@@ -3,14 +3,9 @@ import Testing
 
 @testable import SlotsKit
 
-/// The Copies one of the panel's drags renders: one render per thing the drag carries, kept when
-/// another app took the drag, and thrown away when the drag ended inside the panel or was
-/// cancelled (spec 24, Drag-out).
 @MainActor
 struct DragCopiesTests {
-    /// One Shot's Copy, as the panel names it: the drag renders one file for it.
     let png = URL(fileURLWithPath: "/copies/shots/slot-1.png")
-    /// What a second render would make, which nothing should ask for.
     let other = URL(fileURLWithPath: "/copies/other/slot-1.png")
 
     @Test func aCopyOneAnotherAppTookIsHandedOverAgainOnceTheDragHasEnded() async throws {
@@ -58,8 +53,6 @@ struct DragCopiesTests {
                 return [other]
             }
         }
-        // The second request has asked while the first one's render is under way: it waits on that
-        // render rather than starting one of its own.
         await asked.wait()
         rendered.fire()
 
@@ -82,7 +75,6 @@ struct DragCopiesTests {
             }
         }
         await rendering.wait()
-        // The drag ended inside the panel while its Copy was still being written.
         copies.end(drag: 1, kept: false)
         rendered.fire()
 
@@ -97,7 +89,6 @@ struct DragCopiesTests {
         let second = URL(fileURLWithPath: "/copies/slot/slot-1-2.png")
         var renders = 0
 
-        // A chip's drag renders every file of the Slot at once, once for the whole drag.
         let asked = try await copies.files(of: 1, drag: 1) {
             renders += 1
             return [first, second]
@@ -112,7 +103,6 @@ struct DragCopiesTests {
         #expect(again == [first, second])
         #expect(renders == 1)
         #expect(thrownAway == [[first, second]])
-        // The drag ended inside the panel: a request that comes after it renders nothing at all.
         await #expect(throws: DragCopyError.thrownAway) {
             try await copies.files(of: 1, drag: 1) { [first, second] }
         }
@@ -120,7 +110,6 @@ struct DragCopiesTests {
     }
 }
 
-/// A handshake for these tests: `wait()` suspends until something calls `fire()`.
 @MainActor
 final class Signal {
     private var waiting: CheckedContinuation<Void, Never>?

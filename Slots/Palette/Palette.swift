@@ -78,7 +78,6 @@ final class Palette {
     /// or was cancelled, throws it away, so a Shot dropped back into the panel writes nothing
     /// (spec 24, Drag-out).
     private let dragCopies = DragCopies<DragRenderKey>(discard: { files in
-        // A Copy is one folder whatever number of files it wrote, so the folder goes once.
         for folder in Set(files.map { $0.deletingLastPathComponent() }) {
             try? FileManager.default.removeItem(at: folder)
         }
@@ -86,9 +85,6 @@ final class Palette {
     /// The drag in flight, which names the Copy it renders.
     private var dragNumber = 0
 
-    /// What one of the panel's drags renders for: a card's drag a file per Shot it carries, and a
-    /// chip's the whole of its Slot, one Copy whose files are the Slot's (spec 24, stories 110,
-    /// 121).
     private enum DragRenderKey: Hashable {
         case shot(Shot.ID)
         case slot(Int)
@@ -803,7 +799,6 @@ final class Palette {
     func shotDragFiles(_ ids: [Shot.ID]) -> [ShotDragFile] {
         guard let id = ids.first else { return [] }
         draggingShot = id
-        // A new drag renders its own files, whatever the last one left behind.
         dragNumber += 1
         dragCopies.start(drag: dragNumber)
         let number = dragNumber
@@ -816,8 +811,6 @@ final class Palette {
         }
     }
 
-    /// The file Copy renders for one Shot, made once for its drag: macOS reads a drag's file more
-    /// than once, and every read is given the file the drag already rendered.
     private func shotFile(_ id: Shot.ID, drag number: Int) async throws -> URL {
         let files = try await dragCopies.files(of: .shot(id), drag: number) {
             try await self.store.copyFiles(for: id)
@@ -847,8 +840,6 @@ final class Palette {
         }
     }
 
-    /// The file Copy Slot renders for one Shot of the Slot, made once for the whole drag: every
-    /// file of the Slot comes from that one Copy.
     private func slotFile(_ slot: Int, position: Int, drag number: Int) async throws -> URL {
         let files = try await dragCopies.files(of: .slot(slot), drag: number) {
             try await self.store.copyFiles(forSlot: slot)
@@ -920,9 +911,6 @@ final class Palette {
         screen.map { panelFrame.contains(Self.stagePoint(NSEvent.mouseLocation, on: $0)) } ?? false
     }
 
-    /// The drag in flight is over, and whether another app took its frame: the Copy it rendered is
-    /// kept if one did, and thrown away, now or when its render finishes, if none did
-    /// (spec 24, Drag-out).
     private func endDragCopies(kept: Bool) {
         dragCopies.end(drag: dragNumber, kept: kept)
     }

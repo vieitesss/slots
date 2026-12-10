@@ -1,42 +1,29 @@
 import Foundation
 
-/// The Copies the panel's own drags render (spec 24, Drag-out).
+/// The Copies the panel's own drags render.
 ///
-/// A drag's file is rendered when a drop asks for one, and macOS asks for it more than once,
-/// sometimes after the drag itself has ended: every request for one thing of one drag is given the
-/// Copy the first request made, whether it comes at once, later, or after the drag is over. What
-/// became of the drag decides whether that Copy stays — one another app took is kept, and one a
-/// drag inside the panel, or a cancel, rendered is thrown away, including a render that only
-/// finishes afterwards.
-///
-/// The type holds the bookkeeping and nothing else: what throwing a Copy away is comes from the
-/// panel, so its rules are checked without a Copy on disk.
+/// macOS asks for a drag's file more than once, sometimes after the drag itself has ended: every
+/// request for one thing of one drag is given the Copy the first request made, whether it comes at
+/// once, later, or after the drag is over. What became of the drag decides whether that Copy stays
+/// — one another app took is kept, and one a drag inside the panel, or a cancel, rendered is thrown
+/// away, including a render that only finishes afterwards.
 @MainActor
 public final class DragCopies<Key: Hashable> {
-    /// How many drags back something never rendered can still be rendered for: a request that
-    /// comes a drag or two later belongs to a drag whose Copy never came.
     private static var remembered: Int { 2 }
 
-    /// What became of a drag: nothing at all until it ends.
     private enum Verdict {
         case kept
         case thrownAway
     }
 
-    /// One drag's renders, and the files they made.
     private struct Drag {
-        /// The render each thing the drag carries is given, by what names it: a Shot for a card's
-        /// drag, and the Slot for a chip's, which renders every file of the Slot at once.
         var renders: [Key: Task<[URL], any Error>] = [:]
-        /// How many of this drag's renders have still to finish.
         var rendering = 0
-        /// The files the drag has rendered, which go with it if the drag does.
         var files: [URL] = []
         var verdict: Verdict?
     }
 
     private var drags: [Int: Drag] = [:]
-    /// What throwing a Copy away is: the panel removes the folder it was written in.
     private let discard: ([URL]) -> Void
 
     public init(discard: @escaping ([URL]) -> Void) {
@@ -66,7 +53,6 @@ public final class DragCopies<Key: Hashable> {
         do {
             files = try await rendering.value
         } catch {
-            // The render made nothing, so the next request for it starts another.
             forgetRender(of: key, drag: number)
             throw error
         }
@@ -87,8 +73,6 @@ public final class DragCopies<Key: Hashable> {
         drags[number] = drag
     }
 
-    /// The render of one of a drag's things, made once: a request that comes while the render is
-    /// under way waits on the same one instead of starting another.
     private func renderTask(
         of key: Key,
         drag number: Int,
@@ -108,8 +92,6 @@ public final class DragCopies<Key: Hashable> {
         return rendering
     }
 
-    /// A drag's render finished, and its files stay with the drag unless it was thrown away while
-    /// they were being written, in which case they go now.
     private func render(_ files: [URL], drag number: Int) {
         guard var drag = drags[number] else { return }
         if drag.verdict == .thrownAway {
@@ -132,7 +114,7 @@ public final class DragCopies<Key: Hashable> {
 }
 
 /// Why a drag's file could not be handed over: the Copy it would have given went with the drag,
-/// which ended inside the panel or was cancelled (spec 24, Drag-out).
+/// which ended inside the panel or was cancelled.
 public enum DragCopyError: Error {
     case thrownAway
 }
