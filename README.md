@@ -24,8 +24,11 @@ Every capture becomes a Shot. You file each Shot into one of five numbered Slots
 ## Install
 
 ```sh
+brew trust --cask vieitesss/tap/slots
 brew install --cask vieitesss/tap/slots
 ```
+
+Homebrew loads casks from third-party taps only after you trust them. `brew trust` trusts this one cask, not the whole tap.
 
 Slots is signed but not notarized by Apple, so macOS blocks the first launch:
 
