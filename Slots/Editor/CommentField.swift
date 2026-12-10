@@ -5,7 +5,7 @@ import SwiftUI
 /// comment" (spec 24, Comment stories 69-74).
 ///
 /// Its height comes from `EditorLayout`, computed from the text and the width rather than
-/// measured after layout, so it never goes stale. `↩` adds a line and `⌘↩` is Done: the editor's
+/// measured after layout, so it never goes stale. `↩` adds a line and `⌘↩` is Save: the editor's
 /// key handler sees both before the field does.
 struct CommentField: View {
     let editor: Editor

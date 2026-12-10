@@ -8,12 +8,12 @@ import SwiftUI
 /// (spec 24, Editor).
 ///
 /// The sheet stays on top until it ends, takes the keys, and takes the mouse only over itself,
-/// so every other click reaches the app underneath. The keys are `⌘↩` Done, `⌘⌫` Discard for a
-/// new Shot, `⌘1`-`⌘5` the Slot Done files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
+/// so every other click reaches the app underneath. The keys are `⌘↩` Save, `⌘⌫` Discard for a
+/// new Shot, `⌘1`-`⌘5` the Slot Save files into, `⌘Z` and `⇧⌘Z` undo and redo, `Tab` into and
 /// out of the Comment, `↩` the selected text mark to type in or the crop box to apply, `Esc` out
 /// of a typing, a crop, or a selection, the arrows and `⌫` the mark the sheet has selected, and
 /// `V R E S A T D F Z C` the Markup tools while it is not typing. Every change goes through
-/// `EditSession`, and Done or Discard ends the session.
+/// `EditSession`, and Save or Discard ends the session.
 @MainActor
 @Observable
 final class Editor {
@@ -1056,43 +1056,71 @@ final class Editor {
         }
     }
 
-    /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41).
-    func copy() {
-        // A sheet still arriving copies too: `⌘C` runs Copy and Done, and the copy must not be
+    /// Copy: the Shot as the editor shows it, without closing the editor (spec 24, story 41), as
+    /// the Copy + Save and Copy + Discard buttons and `⌘C` run it.
+    ///
+    /// The copy it starts is handed back, so a caller that is about to let the Shot's folder go can
+    /// wait for it: a copy renders from that folder.
+    @discardableResult
+    func copy() -> Task<Void, Never>? {
+        // A sheet still arriving copies too: `⌘C` runs Copy and Save, and the copy must not be
         // the one thing the flight swallows.
-        guard !isLeaving, !isEnded else { return }
+        guard !isLeaving, !isEnded else { return nil }
         // A mark being typed in lands first: what is copied is what is shown.
         finishText()
         // A Comment typed in the last 300 ms is still on its way to the Store, and Copy reads the
         // Shot from the Store: the pending write lands first, so what is copied is what is shown.
         writeComment()
-        Task {
-            do {
-                try await store.copy(shotID)
-            } catch {
-                report(error, doing: "copy Shot \(shotID.uuidString)")
-                stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
-                return
-            }
-            stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
-        }
+        return Task { await copyAsShown() }
     }
 
-    /// `⌘C`: Copy the Shot as the editor shows it, then Done, so the sheet files the Shot and
-    /// leaves as Done does (spec 24, stories 41, 68).
+    /// Copies the Shot as the editor shows it and puts up the pill that says whether it landed.
+    private func copyAsShown() async {
+        do {
+            try await store.copy(shotID)
+        } catch {
+            report(error, doing: "copy Shot \(shotID.uuidString)")
+            stage.showCopyNotice(CopyTarget.image.notice(didCopy: false), on: screen)
+            return
+        }
+        stage.showCopyNotice(CopyTarget.image.notice(didCopy: true), on: screen)
+    }
+
+    /// Copy + Save, and `⌘C`: Copy the Shot as the editor shows it, then Save, so the sheet files
+    /// the Shot and leaves as Save does (spec 24, stories 41, 68).
     func copyAndDone() {
         guard !isLeaving, !isEnded else { return }
-        // Done applies the box first, so Copy copies what Done files and not what it replaces.
+        // Save applies the box first, so Copy copies what Save files and not what it replaces.
         applyCrop()
         copy()
         done()
     }
 
+    /// Copy + Discard, a new Shot only: Copy the Shot as the editor shows it, then discard it.
+    ///
+    /// The sheet leaves at once, and the Shot's folder goes only once the copy has read it, because
+    /// a copy renders from that folder. A copy that fails still discards, since discarding is what
+    /// was asked for; the pill then says the copy did not land.
+    func copyAndDiscard() {
+        guard isNewShot, let copy = copy() else { return }
+        // A sheet still arriving drops without the flight, as Discard does: the sheet is on its way
+        // out now, and only the folder waits.
+        if phase == .editing {
+            startLeaving(.discarding)
+        } else {
+            end()
+        }
+        Task {
+            await copy.value
+            endSession(.discard)
+        }
+    }
+
     // MARK: - Ending
 
-    /// `⌘↩`, and the Done button: a new Shot is filed into the chosen Slot, a saved one keeps
+    /// `⌘↩`, and the Save button: a new Shot is filed into the chosen Slot, a saved one keeps
     /// its place, and the sheet flies into the Menu bar icon. A crop box still being drawn is
-    /// applied first, so Done never loses it (spec 24, story 68).
+    /// applied first, so Save never loses it (spec 24, story 68).
     func done() {
         guard !isLeaving, !isEnded else { return }
         applyCrop()
@@ -1122,13 +1150,13 @@ final class Editor {
         }
     }
 
-    /// Done without a flight, for a Capture or palette Hotkey pressed while the editor is open
+    /// Save without a flight, for a Capture or palette Hotkey pressed while the editor is open
     /// (spec 24, story 45): the Shot is filed at once, so what follows starts over an empty
     /// stage and never loses an edit.
     func finishAtOnce() {
         guard !isEnded else { return }
         if phase == .opening || phase == .editing {
-            // The Hotkey acts as Done, which applies the crop box first (spec 24, story 68).
+            // The Hotkey acts as Save, which applies the crop box first (spec 24, story 68).
             applyCrop()
             file()
             endSession(.done(intoSlot: chosenSlot))
@@ -1150,7 +1178,7 @@ final class Editor {
         end()
     }
 
-    /// Done's Store change, at the action: the Shot leaves the Preview's hands now, so a crash
+    /// Save's Store change, at the action: the Shot leaves the Preview's hands now, so a crash
     /// or a Hotkey right after it costs nothing.
     private func file() {
         guard isNewShot else { return }

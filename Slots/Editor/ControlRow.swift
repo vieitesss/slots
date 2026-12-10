@@ -1,9 +1,10 @@
 import SlotsKit
 import SwiftUI
 
-/// The editor's control row: the Slot Done files into on the left, and the "Re-captured" Undo
-/// chip, Re-capture, Copy, Discard, and Done on the right, shortened in three steps when it
-/// doesn't fit (spec 24, Editor).
+/// The editor's control row: the Slot Save files into on the left, and the "Re-captured" Undo
+/// chip, then Copy + Discard, Copy + Save, Discard, and Save for a new Shot, or Re-capture,
+/// Copy + Save, and Save for a saved one, shortened in three steps when it doesn't fit (spec 24,
+/// Editor).
 ///
 /// The left side is the five Slot chips for a new Shot, with a dot on the Current Slot and the
 /// chosen chip filled, or "<Slot name> · autosaves" for a saved one.
@@ -46,7 +47,7 @@ struct ControlRow: View {
         }
     }
 
-    /// One Slot of the row: a click picks the Slot Done files into.
+    /// One Slot of the row: a click picks the Slot Save files into.
     private func slotChip(_ slot: Int) -> some View {
         let isCurrent = slot == editor.currentSlot
         let isChosen = slot == editor.chosenSlot
@@ -87,14 +88,15 @@ struct ControlRow: View {
                 // The Undo chip: one click undoes the Re-capture itself (spec 24, story 79).
                 action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
             }
-            if !editor.isNewShot {
-                action("Re-capture", symbol: "camera") { editor.recapture() }
-            }
-            action("Copy", symbol: "doc.on.doc") { editor.copy() }
             if editor.isNewShot {
+                action("Copy + Discard", symbol: "arrow.up.doc") { editor.copyAndDiscard() }
+                action("Copy + Save", symbol: "arrow.down.doc") { editor.copyAndDone() }
                 action("Discard", symbol: "trash") { editor.discard() }
+            } else {
+                action("Re-capture", symbol: "camera") { editor.recapture() }
+                action("Copy + Save", symbol: "arrow.down.doc") { editor.copyAndDone() }
             }
-            action("Done", symbol: "checkmark") { editor.done() }
+            action("Save", symbol: "square.and.arrow.down") { editor.done() }
         }
     }
 
