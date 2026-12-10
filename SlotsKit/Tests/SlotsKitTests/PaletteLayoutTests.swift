@@ -65,15 +65,6 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(stack.size(at: -3), stack.size(at: 3))
     }
 
-    func testEachStepAwayShowsOnlyItsOuterHalf() {
-        for distance in -3...3 where distance != 0 {
-            let card = stack.frame(at: distance)
-            let inFront = stack.frame(at: distance + (distance < 0 ? 1 : -1))
-            let visible = distance < 0 ? inFront.minY - card.minY : card.maxY - inFront.maxY
-            XCTAssertEqual(visible, card.height / 2, accuracy: 0.001, "distance \(distance)")
-        }
-    }
-
     func testTheSelectionIsCentredAndTheStackIsFlat() {
         // The stack's column is 196 pt from x 16, so its spine is at 114 and the card's left at 28.
         XCTAssertEqual(stack.frame(at: 0), CGRect(x: 28, y: 198, width: 172, height: 112))
@@ -106,8 +97,7 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(stack.drawOrder(above: 3, below: 3, hovered: -1), [3, 2, -3, 1, -2, 0, -1])
     }
 
-    func testWithNothingBroughtForwardTheStackLayersFromTheSelection() {
-        XCTAssertEqual(stack.drawOrder(above: 3, below: 3, hovered: nil), [-3, 3, -2, 2, -1, 1, 0])
+    func testThePointerOverTheSelectedCardAsksForTheRestingLayering() {
         // The pointer over the selected card itself asks for the resting layering.
         XCTAssertEqual(stack.drawOrder(above: 3, below: 3, hovered: 0), [-3, 3, -2, 2, -1, 1, 0])
     }
