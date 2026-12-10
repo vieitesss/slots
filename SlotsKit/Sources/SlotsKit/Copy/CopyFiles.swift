@@ -43,8 +43,6 @@ struct CopyFiles: Sendable {
             do {
                 try manager.removeItem(at: folder)
             } catch let error as NSError where Self.isAlreadyGone(error) {
-                // Two copies too close together sweep the same folder: the one that loses the race
-                // finds it gone, which is what the sweep wanted.
             }
         }
     }

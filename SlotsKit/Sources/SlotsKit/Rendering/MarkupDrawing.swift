@@ -40,7 +40,6 @@ private extension Markup {
 
         switch mark.kind {
         case .rect(let frame):
-            // A filled shape is opaque: that is what makes a rectangle redaction.
             if style.filled { context.fill(frame) } else { context.stroke(frame) }
         case .ellipse(let frame):
             if style.filled { context.fillEllipse(in: frame) } else { context.strokeEllipse(in: frame) }

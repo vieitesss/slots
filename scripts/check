@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The gate: builds the signed app and runs SlotsKit's tests.
-# Fails on any build error, any compiler or linker warning, or any test failure.
-# Each worktree builds into its own DerivedData, so parallel worktrees never share one.
 set -uo pipefail
 
 # From the script's own path, not git: a hook runs with GIT_DIR set, and git would then take the

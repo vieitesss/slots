@@ -16,8 +16,6 @@ enum Renderer {
         let scale = shot.scale > 0 ? shot.scale : 1
         let imageSize = CGSize(width: shot.pixelSize.width / scale, height: shot.pixelSize.height / scale)
         let bounds = CGRect(origin: .zero, size: imageSize)
-        // A crop is only ever as big as the capture: markup outside it is hidden, and a crop with
-        // no capture inside it has nothing to draw.
         let crop = (shot.crop ?? bounds).intersection(bounds)
         guard let width = pixelSpan(crop.width, scale: scale),
               let height = pixelSpan(crop.height, scale: scale),
@@ -40,7 +38,6 @@ enum Renderer {
         drawUpright(original, in: context, size: imageSize)
         shot.markup.draw(in: context, magnifying: original, imageSize: imageSize)
         guard let image = context.makeImage() else { return nil }
-        // A Comment band is copy time only: drawn below the image, never cached.
         guard let band, band.hasContent else { return image }
         return band.drawn(below: image)
     }

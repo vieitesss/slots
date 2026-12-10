@@ -205,7 +205,6 @@ public enum PaletteLayout {
         guard !screens.isEmpty else { return nil }
         var best: (index: Int, distance: CGFloat)?
         for (index, frame) in screens.enumerated() {
-            // A point inside a display is no distance from it, so the first one wins.
             let dx = max(frame.minX - point.x, 0, point.x - frame.maxX)
             let dy = max(frame.minY - point.y, 0, point.y - frame.maxY)
             let distance = dx * dx + dy * dy
@@ -303,8 +302,6 @@ public struct PaletteStack: Equatable, Sendable {
         let front = hovered.flatMap { $0 >= -above && $0 <= below ? $0 : nil } ?? 0
         let reach = min(Self.reach, max(above, below))
         var order: [Int] = []
-        // Every card on the same ring around the front one is drawn in the same pass, from the
-        // farthest ring inwards, so the ones nearer it cover the ones farther away.
         for step in stride(from: max(reach + front, reach - front), through: 1, by: -1) {
             let before = front - step
             let after = front + step
@@ -370,8 +367,6 @@ public struct PaletteStack: Equatable, Sendable {
     }
 }
 
-/// The stack as the panel draws it: the selected card centred where the Hotkey banner leaves the
-/// stack's column, so the cards are drawn and hover-tested as one of the panel's rows.
 extension PaletteStack {
     public init(showingBanner banner: Bool) {
         self.init(centre: PaletteLayout.stackCentre(showingBanner: banner))
@@ -395,7 +390,6 @@ public struct PaletteScrolling: Equatable, Sendable {
     public mutating func selectionSteps(deltaY: CGFloat, precise: Bool) -> Int {
         guard deltaY != 0 else { return 0 }
         guard precise else {
-            // A wheel notch is one step, however coarse its distance is.
             return deltaY > 0 ? -1 : 1
         }
         if travelled != 0, (travelled < 0) != (deltaY < 0) { travelled = 0 }
@@ -403,7 +397,6 @@ public struct PaletteScrolling: Equatable, Sendable {
         let steps = Int(travelled / Self.pointsPerStep)
         guard steps != 0 else { return 0 }
         travelled -= CGFloat(steps) * Self.pointsPerStep
-        // The travel's sign runs the other way: a scroll back moves the selection on.
         return -steps
     }
 }

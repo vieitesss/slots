@@ -5,9 +5,6 @@ extension Store {
     /// The Shot's `flattened.png`: its Markup drawn into the capture and its crop applied.
     public func flattenedPNG(for id: Shot.ID) async throws -> Data {
         guard let shot = shots[id] else { throw RenderError.unknownShot(id) }
-        // A refresh made just before this read is the render this read wants: waiting for its
-        // handle here, on the main actor, is what keeps the read from reaching the cache first
-        // and being served by the render the refresh replaced.
         if let refresh = refreshes[id] { await refresh.value }
         return try await FlattenedCache.shared.png(for: shot, in: storage.shotDirectory(id))
     }
@@ -43,7 +40,6 @@ extension Store {
 
     /// Renders every Shot whose cache is missing or out of date, and waits for the rest.
     public func flattenAllShots() async {
-        // A refresh still in flight is waited for first, so this sees every render it started.
         for refresh in Array(refreshes.values) { await refresh.value }
         let jobs = shots.map { (shot: $0.value, folder: storage.shotDirectory($0.key)) }
         await FlattenedCache.shared.finish(jobs)

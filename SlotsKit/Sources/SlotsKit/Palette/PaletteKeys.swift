@@ -99,8 +99,6 @@ public struct PaletteKeyState: Equatable, Sendable {
 
 public enum PaletteKeyRules {
     public static func action(for key: PaletteKey, in state: PaletteKeyState) -> PaletteAction {
-        // A rename is the chip's field's: only the two ways to end it are the palette's, so a
-        // digit or a letter is typed into the name instead of running a shortcut.
         if state.isRenaming {
             switch key {
             case .escape: return .cancelRename
@@ -109,7 +107,6 @@ public enum PaletteKeyRules {
             default: return .none
             }
         }
-        // Clear Slot asks before it deletes, and until it is answered nothing else answers.
         if state.isConfirmingClear {
             switch key {
             case .escape: return .cancelClearSlot
@@ -117,10 +114,6 @@ public enum PaletteKeyRules {
             default: return .none
             }
         }
-        // While the Comment is being typed in, the field has the single-key shortcuts, `⌘C`
-        // and `⌘Z`: only the ways out, and the keys that cannot be typed, are the palette's.
-        // `↩` saves the Comment and closes the panel, `⇧↩` is the field's own new line, and
-        // `Esc` leaves the field instead of closing the panel.
         if state.isCommentFocused {
             switch key {
             case .tab, .leaveComment, .escape: return .leaveComment
@@ -158,8 +151,6 @@ public enum PaletteKeyRules {
         case .keyHints:
             return .toggleKeyHints
         case .escape:
-            // The marks go before the panel does: they decide what Copy copies, so `Esc` puts
-            // them back first and a second `Esc` closes.
             return state.hasMarks ? .clearMarks : .close
         case .tab:
             return state.hasShot ? .focusComment : .none

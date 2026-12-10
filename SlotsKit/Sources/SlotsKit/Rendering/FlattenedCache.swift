@@ -41,8 +41,6 @@ actor FlattenedCache {
             return cached
         }
 
-        // Registered before the wait: a caller that arrives while the render being replaced is
-        // still running has to wait for this one, which sees the change the other one could not.
         let superseded = running?.task
         let seam = held(at: url)
         let render = Render(id: UUID(), task: Task { @Sendable in
