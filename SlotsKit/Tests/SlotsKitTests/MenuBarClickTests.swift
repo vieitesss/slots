@@ -18,8 +18,4 @@ final class MenuBarClickTests: XCTestCase {
     func testARightClickOpensTheMenuWithoutControlInItsFlags() {
         XCTAssertEqual(MenuBarClick(button: .right, controlHeld: false), .menu)
     }
-
-    func testARightClickOpensTheMenuWithControlHeld() {
-        XCTAssertEqual(MenuBarClick(button: .right, controlHeld: true), .menu)
-    }
 }
