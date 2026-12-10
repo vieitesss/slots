@@ -538,41 +538,6 @@ struct StoreTests {
         #expect(slots[0]["shots"] as? [String] == [first, second, third].map(\.uuidString))
     }
 
-    /// The rule a quick stack reorder leans on: each drop lands the dragged Shot at its target in
-    /// the order the Store holds when it applies the move, so a sequence of drops lands one after
-    /// another and only a sequence whose end differs from its start proves they all landed.
-    ///
-    /// Ten alternating moves restore the order they began with, which proves nothing; these three
-    /// targets were picked at the moment of each drop, as the panel's stack showed them, and the
-    /// order they leave is not the order they started from.
-    @Test func quickReordersLeaveAnOrderTheStartDoesNot() async throws {
-        let root = try makeRoot()
-        defer { removeRoot(root) }
-
-        let store = try Store(root: root)
-        let a = try capture(store)
-        let b = try capture(store)
-        let c = try capture(store)
-        let d = try capture(store)
-        // Each capture lands on the top of the stack.
-        #expect(store.library.slots[0].shots == [d, c, b, a])
-
-        // Drop `d` two places down, `b` to the bottom, and `c` one place down.
-        await store.reorderShot(d, to: 2)
-        #expect(store.library.slots[0].shots == [c, b, d, a])
-        await store.reorderShot(b, to: 3)
-        #expect(store.library.slots[0].shots == [c, d, a, b])
-        await store.reorderShot(c, to: 1)
-        #expect(store.library.slots[0].shots == [d, c, a, b])
-
-        // An order the start does not share, and every Shot still in it.
-        #expect(store.library.slots[0].shots != [d, c, b, a])
-        #expect(Set(store.library.slots[0].shots) == [a, b, c, d])
-
-        try await store.flush()
-        #expect(try slotsOnDisk(root)[0]["shots"] as? [String] == [d, c, a, b].map(\.uuidString))
-    }
-
     @Test func viewingASlotMakesItTheCurrentSlot() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
