@@ -98,53 +98,73 @@ public enum CropBox {
     /// The box after moving `grip` to `point`: that side follows the pointer and the other sides
     /// stay where they are. The box keeps `minimumSize` and never leaves the image.
     public static func resized(_ box: CGRect, grip: Grip, to point: CGPoint, in image: CGRect) -> CGRect {
-        let point = clamped(point, in: image)
-        let minimum = minimumSize(in: image)
-        var minX = box.minX
-        var maxX = box.maxX
-        var minY = box.minY
-        var maxY = box.maxY
-        switch grip {
-        case .topLeft:
-            minX = point.x
-            minY = point.y
-        case .top:
-            minY = point.y
-        case .topRight:
-            maxX = point.x
-            minY = point.y
-        case .right:
-            maxX = point.x
-        case .bottomRight:
-            maxX = point.x
-            maxY = point.y
-        case .bottom:
-            maxY = point.y
-        case .bottomLeft:
-            minX = point.x
-            maxY = point.y
-        case .left:
-            minX = point.x
+        var edges = Edges(box)
+        edges.move(grip, to: clamped(point, in: image))
+        edges.growToMinimum(minimumSize(in: image), from: grip)
+        return constrained(edges.rect, in: image)
+    }
+
+    /// A box as its four sides, so a drag moves the side it holds and leaves the others.
+    private struct Edges {
+        var minX: CGFloat
+        var maxX: CGFloat
+        var minY: CGFloat
+        var maxY: CGFloat
+
+        init(_ box: CGRect) {
+            minX = box.minX
+            maxX = box.maxX
+            minY = box.minY
+            maxY = box.maxY
         }
-        // The smallest box stops the pointer rather than the side that is not being dragged.
-        if maxX - minX < minimum.width {
-            if grip.isLeft {
-                minX = maxX - minimum.width
-            } else {
-                maxX = minX + minimum.width
+
+        var rect: CGRect {
+            CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
+
+        mutating func move(_ grip: Grip, to point: CGPoint) {
+            switch grip {
+            case .topLeft:
+                minX = point.x
+                minY = point.y
+            case .top:
+                minY = point.y
+            case .topRight:
+                maxX = point.x
+                minY = point.y
+            case .right:
+                maxX = point.x
+            case .bottomRight:
+                maxX = point.x
+                maxY = point.y
+            case .bottom:
+                maxY = point.y
+            case .bottomLeft:
+                minX = point.x
+                maxY = point.y
+            case .left:
+                minX = point.x
             }
         }
-        if maxY - minY < minimum.height {
-            if grip.isTop {
-                minY = maxY - minimum.height
-            } else {
-                maxY = minY + minimum.height
+
+        /// A box too small grows on the grip's side, so the pointer stops and the side across
+        /// from it holds still.
+        mutating func growToMinimum(_ minimum: CGSize, from grip: Grip) {
+            if maxX - minX < minimum.width {
+                if grip.isLeft {
+                    minX = maxX - minimum.width
+                } else {
+                    maxX = minX + minimum.width
+                }
+            }
+            if maxY - minY < minimum.height {
+                if grip.isTop {
+                    minY = maxY - minimum.height
+                } else {
+                    maxY = minY + minimum.height
+                }
             }
         }
-        return constrained(
-            CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY),
-            in: image
-        )
     }
 
     public static func moved(_ box: CGRect, by delta: CGVector, in image: CGRect) -> CGRect {
