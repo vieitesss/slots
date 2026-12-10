@@ -54,31 +54,31 @@ struct CaptureOverlay: View {
         .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
     }
 
-    /// The selection's edge: white dashes over a black line, so it reads on dark and on light
-    /// content alike. One device pixel wide, in the guides' dash pattern.
+    /// The selection's edge, in the guides' two-tone style.
     private func border(_ selection: NSRect) -> some View {
-        let width = 1 / screen.backingScaleFactor
-        return ZStack {
-            Rectangle()
-                .path(in: local(selection))
-                .stroke(Color.black, lineWidth: width)
-            Rectangle()
-                .path(in: local(selection))
-                .stroke(Color.white, style: StrokeStyle(lineWidth: width, dash: [6, 4]))
-        }
+        twoTone(Rectangle().path(in: local(selection)))
     }
 
+    /// The guides from the pointer: the pointer's row and column, in the same two-tone style as
+    /// the selection's edge.
     private func guides(from point: CGPoint) -> some View {
-        Path { path in
+        twoTone(Path { path in
             path.move(to: CGPoint(x: 0, y: point.y))
             path.addLine(to: CGPoint(x: screen.frame.width, y: point.y))
             path.move(to: CGPoint(x: point.x, y: 0))
             path.addLine(to: CGPoint(x: point.x, y: screen.frame.height))
+        })
+    }
+
+    /// An edge as white `[6, 4]` dashes over a solid black line, both one device pixel wide, so
+    /// it reads on dark and on light content alike: the gaps between the dashes show the black
+    /// line, and the edge reads as alternating white and black dashes.
+    private func twoTone<S: Shape>(_ edge: S) -> some View {
+        let width = 1 / screen.backingScaleFactor
+        return ZStack {
+            edge.stroke(Color.black, lineWidth: width)
+            edge.stroke(Color.white, style: StrokeStyle(lineWidth: width, dash: [6, 4]))
         }
-        .stroke(
-            Color.white.opacity(0.75),
-            style: StrokeStyle(lineWidth: 1 / screen.backingScaleFactor, dash: [6, 4])
-        )
     }
 
     /// A solid black `+` three device pixels wide with a faint white edge, its arms
