@@ -9,14 +9,11 @@ public enum EditError: Error, Equatable {
 /// One editor session on one Shot, and the undo stack that lasts until the session ends.
 ///
 /// Every model change goes through here: Markup, crop and Comment. Each change registers the whole
-/// `Shot` from before it, so undo and redo put a complete value back (spec: Undo and Re-capture).
+/// `Shot` from before it, so undo and redo put a complete value back.
 @MainActor
 public final class EditSession {
-    /// The name an ordinary change shows in the Undo menu.
     static let editActionName = "Edit"
-    /// The name a Re-capture shows in the Undo menu, and the one the "Re-captured" chip looks for.
     static let recaptureActionName = "Re-capture"
-    /// The name a Comment edit shows in the Undo menu, and the one `⌘Z` under a crop box looks for.
     static let commentActionName = "Comment"
 
     public let shotID: Shot.ID
@@ -29,7 +26,6 @@ public final class EditSession {
         self.shotID = shot
         self.store = store
         self.undoManager = undoManager
-        // One step per model change, closed by `transition`, rather than one per run-loop event.
         undoManager.groupsByEvent = false
     }
 
@@ -44,7 +40,6 @@ public final class EditSession {
         apply(change, actionName: Self.commentActionName)
     }
 
-    /// Puts the change in the store as one undo step under `actionName`.
     private func apply(_ change: (inout Shot) -> Void, actionName: String) {
         guard var shot = store.shots[shotID] else { return }
         let before = shot
@@ -61,7 +56,6 @@ public final class EditSession {
         guard store.library.pendingShot != shotID else { throw EditError.recaptureNeedsSavedShot(shotID) }
         guard var shot = store.shots[shotID] else { return }
         let before = shot
-        // The image gets a name of its own, so the one it replaces stays for the undo.
         shot.original = try store.writeOriginal(png, for: shotID)
         shot.pixelSize = pixelSize
         shot.scale = scale
@@ -70,22 +64,18 @@ public final class EditSession {
         transition(to: shot, undoingTo: before, actionName: Self.recaptureActionName)
     }
 
-    /// Whether Re-capture is the last change, for the "Re-captured" chip.
     public var isRecaptured: Bool {
         undoManager.canUndo && undoManager.undoActionName == Self.recaptureActionName
     }
 
-    /// Whether the step `⌘Z` would undo is a Comment edit: the only step a drawn crop box lets undo.
     public var isCommentUndoTop: Bool {
         undoManager.canUndo && undoManager.undoActionName == Self.commentActionName
     }
 
-    /// Whether the step `⇧⌘Z` would redo is a Comment edit: the same rule, forwards.
     public var isCommentRedoTop: Bool {
         undoManager.canRedo && undoManager.redoActionName == Self.commentActionName
     }
 
-    /// How an editor session ends.
     public enum End: Sendable, Equatable {
         /// Done. A new Shot is filed into `slot`; a saved Shot keeps its place.
         case done(intoSlot: Int)
@@ -96,11 +86,10 @@ public final class EditSession {
     }
 
     /// Ends the session: the stack goes, the Shot's write lands, and every image its `shot.json` no
-    /// longer references goes with them. Until here the old image of a Re-capture is still needed.
+    /// longer references goes with them.
     public func end(_ end: End) async throws {
         undoManager.removeAllActions()
         try await store.flush()
-        // Only the session's own Shot is filed or discarded: another Shot's Preview is not this one.
         switch end {
         case .done(let slot) where store.library.pendingShot == shotID:
             try store.filePendingShot(into: slot)
@@ -112,10 +101,8 @@ public final class EditSession {
         try store.cleanUnreferencedImages(shotID)
     }
 
-    /// Puts `next` in the store and registers one undo step that goes back to `other`.
     private func transition(to next: Shot, undoingTo other: Shot, actionName: String) {
         store.updateShot(next)
-        // Undo runs from the main actor, where the store and this session live.
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { session in
             MainActor.assumeIsolated {

@@ -1,13 +1,7 @@
 import SwiftUI
 
-/// One line of a Settings column: what it is, what it says, and the control that
-/// changes it.
-///
-/// The welcome window shows the same rows, so a row holds no Settings state: the
-/// title, an optional detail line, and the control are all it draws.
 struct SettingsRow<Control: View>: View {
     let title: String
-    /// The line under the title: the row's status, or why it can't change.
     let detail: String?
     let control: Control
 

@@ -2,28 +2,14 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The Hotkey recorder: a click starts it, and the next key press becomes the binding.
-///
-/// The press is read with a local event monitor, which sees the key before the window
-/// does, and the live Hotkeys stand down for as long as the recorder listens: a
-/// registered Hotkey is handled before any window sees its key, so without that a
-/// press of `⌘⇧2` would capture instead of becoming the new binding.
-///
-/// A shortcut Slots won't register saves nothing. The recorder says why in one line
-/// and keeps listening, so the next press can still be the binding.
 struct HotkeyRecorder: View {
     let action: HotkeyAction
     let hotkeys: Hotkeys
-    /// Which recorder of a group is listening. One at a time: two listening would make
-    /// one press two bindings.
     @Binding var recording: HotkeyAction?
 
     @Environment(\.controlActiveState) private var controlActiveState
 
-    /// Why the last press was refused, or nil when there is nothing to explain.
     @State private var hint: String?
-    /// The system's symbolic Hotkeys, read once when the recording starts: they don't
-    /// change under a key press, and a read per press would be a defaults read too many.
     @State private var systemHotkeys: [SymbolicHotkeys.Entry] = []
     @State private var monitor: Any?
 
@@ -41,17 +27,13 @@ struct HotkeyRecorder: View {
                     .frame(maxWidth: 220, alignment: .trailing)
             }
         }
-        // A recorder left listening while its window goes away would keep the Hotkeys
-        // down for the rest of the session.
         .onDisappear { stop() }
-        // The keys belong to whatever the user switched to, so a recording ends there.
         .onChange(of: controlActiveState) { _, state in
             guard state != .key else { return }
             stop()
         }
     }
 
-    /// The binding as the button prints it, or the invitation while recording.
     private var title: String {
         if isRecording { return "Press keys…" }
         return hotkeys.settings.hotkey(for: action)?.display ?? "Off"
@@ -90,8 +72,6 @@ struct HotkeyRecorder: View {
         .help(isRecording ? "Press the shortcut, or Esc to cancel." : "Click to record a new shortcut.")
     }
 
-    // MARK: - Recording
-
     private func begin() {
         guard recording == nil else { return }
         hint = nil
@@ -107,7 +87,6 @@ struct HotkeyRecorder: View {
         }
     }
 
-    /// Esc ends the recording. Everything else is a candidate binding.
     private func record(_ event: NSEvent) {
         guard event.keyCode != UInt16(kVK_Escape) else {
             cancel()
@@ -124,8 +103,6 @@ struct HotkeyRecorder: View {
         }
         recording = nil
         removeMonitor()
-        // The binding is saved while the Hotkeys are still down, and they come back on
-        // it: nothing fires between the press and the resume.
         hint = hotkeys.rebind(action, to: hotkey)
         hotkeys.resume()
     }
@@ -135,7 +112,6 @@ struct HotkeyRecorder: View {
         stop()
     }
 
-    /// Ends the recording, if this recorder is the one running, and gives the Hotkeys back.
     private func stop() {
         guard isRecording else { return }
         recording = nil
@@ -149,10 +125,6 @@ struct HotkeyRecorder: View {
         self.monitor = nil
     }
 
-    // MARK: - Reading a press
-
-    /// The shortcut an event stands for: its virtual key code, what presses it, and
-    /// the modifiers held with it.
     static func hotkey(from event: NSEvent) -> Hotkey {
         Hotkey(
             keyCode: UInt32(event.keyCode),
@@ -166,8 +138,8 @@ struct HotkeyRecorder: View {
         return .character(character(for: keyCode) ?? "")
     }
 
-    /// The modifiers a Hotkey keeps. Caps Lock, Fn, and the rest are not part of a
-    /// binding, and Carbon never registers them.
+    /// Caps Lock, Fn, and the rest are not part of a binding, and Carbon never
+    /// registers them.
     private static func modifiers(from flags: NSEvent.ModifierFlags) -> Hotkey.Modifiers {
         var modifiers: Hotkey.Modifiers = []
         if flags.contains(.command) { modifiers.insert(.command) }
@@ -177,9 +149,6 @@ struct HotkeyRecorder: View {
         return modifiers
     }
 
-    /// The character the key prints with no modifiers, so `⇧2` reads `⌘⇧2` and not
-    /// `⌘⇧@`. It asks the user's keyboard layout, so a binding reads how that key
-    /// prints on their keyboard.
     private static func character(for keyCode: UInt16) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)

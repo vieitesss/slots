@@ -1,11 +1,9 @@
 import Foundation
 
-/// The two actions a Hotkey runs. The raw values are the ids Carbon tags them with.
 enum HotkeyAction: UInt32, CaseIterable, Sendable {
     case capture = 1
     case openPalette = 2
 
-    /// The action's name as the recorder and the refusal explain it.
     var name: String {
         switch self {
         case .capture: "Capture"
@@ -14,7 +12,6 @@ enum HotkeyAction: UInt32, CaseIterable, Sendable {
     }
 }
 
-/// A system-wide keyboard shortcut: one virtual key plus the modifiers held with it.
 struct Hotkey: Hashable, Codable, Sendable {
     /// Carbon's modifier masks, so `RegisterEventHotKey` takes the raw value as it is.
     struct Modifiers: OptionSet, Hashable, Codable, Sendable {
@@ -26,7 +23,6 @@ struct Hotkey: Hashable, Codable, Sendable {
         static let control = Modifiers(rawValue: 0x1000)
     }
 
-    /// The key as the binding prints it, kept beside the virtual key code.
     enum Key: Hashable, Codable, Sendable {
         case character(String)
         case function(Int)
@@ -48,7 +44,6 @@ struct Hotkey: Hashable, Codable, Sendable {
         modifiers: [.command, .shift]
     )
 
-    /// `⌘⇧2`, with the modifiers in the order macOS prints them.
     var display: String {
         var text = ""
         if modifiers.contains(.command) { text += "⌘" }
@@ -62,8 +57,6 @@ struct Hotkey: Hashable, Codable, Sendable {
         return text
     }
 
-    /// The reason Slots refuses this shortcut, or nil when it can register it.
-    ///
     /// Since macOS 15 a shortcut whose only modifiers are `⇧` and/or `⌥` fails to
     /// register, so it must hold `⌘` or `⌃`, or be a bare F1–F20.
     var refusal: String? {
@@ -75,8 +68,6 @@ struct Hotkey: Hashable, Codable, Sendable {
         return "Add ⌘ or ⌃, or press a bare F1–F20."
     }
 
-    /// Whether the character has something to show beside its modifiers: a key
-    /// that is empty, only whitespace, or a control character prints a broken display.
     private static func prints(_ character: String) -> Bool {
         guard !character.isEmpty, !character.allSatisfy({ $0.isWhitespace }) else { return false }
         return !character.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }

@@ -16,32 +16,22 @@ public struct CommentBand: Sendable, Equatable {
 }
 
 extension CommentBand {
-    /// The narrowest band a Copy draws; a narrower image is centred on it.
     static let minimumWidth: CGFloat = 800
-    /// The font size follows the long edge so the Comment stays readable once a chat shrinks it.
     static let minimumFontSize: CGFloat = 32
     static let fontDivisor: CGFloat = 48
 
-    /// Near-black on a light background, whatever the system appearance.
     private static let ink = CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
     private static let paper = CGColor(srgbRed: 0.98, green: 0.98, blue: 0.97, alpha: 1)
 
-    /// Whether there is anything to draw: a Comment of only whitespace is no Comment.
-    /// A label alone is a band, so a Shot without a Comment still shows where it sits.
     var hasContent: Bool {
         label != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The band's text: its own line breaks kept, the label line first when there is one.
     private var written: String {
         guard let label else { return text }
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : label + "\n" + text
     }
 
-    /// The image with the band drawn below it, at the image's own pixel resolution.
-    ///
-    /// The band is as wide as the image, or `minimumWidth` when the image is narrower, and then the
-    /// image is centred on the band's background.
     func drawn(below image: CGImage) -> CGImage? {
         let imageWidth = CGFloat(image.width)
         let imageHeight = CGFloat(image.height)
@@ -87,7 +77,6 @@ extension CommentBand {
         return context.makeImage()
     }
 
-    /// SF Mono, or the closest mono the system has, so the Comment lines up as written.
     private static func font(size: CGFloat) -> CTFont? {
         for name in ["SFMono-Regular", "Menlo-Regular", "Courier"] {
             let font = CTFontCreateWithName(name as CFString, size, nil)
@@ -100,7 +89,6 @@ extension CommentBand {
         (CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)).rounded(.up)
     }
 
-    /// The Comment as drawn lines: its own line breaks kept, each long line wrapped, none truncated.
     private static func lines(_ text: String, font: CTFont, wrapping width: CGFloat) -> [CTLine] {
         let attributes: [CFString: Any] = [
             kCTFontAttributeName: font,
@@ -114,7 +102,6 @@ extension CommentBand {
                 (source.isEmpty ? " " : source) as CFString,
                 attributes as CFDictionary
             ) else { continue }
-            // A blank line keeps the Comment's own spacing without drawing anything.
             if source.isEmpty {
                 lines.append(CTLineCreateWithAttributedString(attributed))
                 continue
@@ -123,7 +110,6 @@ extension CommentBand {
             let length = CFAttributedStringGetLength(attributed)
             var start = 0
             while start < length {
-                // A line too narrow for even one glyph still takes one: nothing is truncated.
                 let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(width)))
                 lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
                 start += count

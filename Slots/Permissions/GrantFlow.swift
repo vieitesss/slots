@@ -2,18 +2,9 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// The drag-to-grant flow: a narrow bar that sits beside System Settings' window,
-/// carrying the app icon the user drags into the privacy list, and watching the
-/// permission come on.
-///
-/// The flow opens the pane itself, so every Allow… in Slots is the same call:
-/// `GrantFlow.start(.screenRecording)`. It never asks for the permission, because
-/// Screen Recording has no request call that survives a rebuild: the grant is the
-/// drag.
 @MainActor
 @Observable
 final class GrantFlow {
-    /// The permission the bar is waiting on. One bar serves both.
     enum Permission {
         case screenRecording
         case accessibility
@@ -25,7 +16,6 @@ final class GrantFlow {
             }
         }
 
-        /// The permission's name in Slots' copy: "Screen Recording is on".
         var name: String { pane.name }
 
         @MainActor
@@ -37,8 +27,6 @@ final class GrantFlow {
         }
     }
 
-    /// What the bar says. A drop moves it from `waiting` to `checking`, and five
-    /// seconds of a permission still off move it to `notShowingUp`.
     enum State {
         case waiting
         case checking
@@ -46,25 +34,16 @@ final class GrantFlow {
         case granted
     }
 
-    /// The bar's width, fixed by the spec, and the height its copy needs. One height for
-    /// every state, so a state change does not resize the panel under the pointer.
     static let width: CGFloat = 128
     static let height: CGFloat = 148
-    /// How far below System Settings' window top the bar hangs, and how far beside it.
     private static let topInset: CGFloat = 130
-    /// How often the bar reads the permission, and follows System Settings' window.
     private static let tick: TimeInterval = 1
-    /// How long a drop may take before the bar stops saying Checking….
     private static let patience: TimeInterval = 5
-    /// How long "…is on" stays before the bar goes away.
     private static let grantedDelay: TimeInterval = 1.4
-    /// How many ticks System Settings may be gone before the bar goes with it.
     private static let goneTicks = 2
 
     private(set) var state: State = .waiting
 
-    /// The one bar on screen. Starting another closes it: a bar serves one permission
-    /// at a time, and two would fight over the same place.
     private static var current: GrantFlow?
 
     private let permission: Permission
@@ -72,10 +51,7 @@ final class GrantFlow {
     private let onGranted: (@MainActor () -> Void)?
     private var panel: Panel?
     private var clock: Timer?
-    /// When the user dropped the icon, which is what the five seconds count from.
     private var droppedAt: Date?
-    /// Whether System Settings has been seen running since the bar appeared, and for
-    /// how many ticks it has been gone. The bar outlives a quit-and-reopen, not a quit.
     private var sawSystemSettings = false
     private var goneTicks = 0
 
@@ -86,11 +62,6 @@ final class GrantFlow {
         self.state = .waiting
     }
 
-    /// Shows the grant bar for `permission`, opening its System Settings pane.
-    ///
-    /// `onGranted` runs once the permission is on, before the bar closes, so a welcome
-    /// card can come back in front of System Settings. A permission that is already on
-    /// shows no bar: the callback runs by itself.
     static func start(_ permission: Permission, onGranted: (@MainActor () -> Void)? = nil) {
         current?.close()
         let flow = GrantFlow(permission: permission, permissions: Permissions.shared, onGranted: onGranted)
@@ -98,9 +69,6 @@ final class GrantFlow {
         Task { await flow.begin() }
     }
 
-    // MARK: - States
-
-    /// The headline the bar shows for its state.
     var title: String {
         switch state {
         case .waiting: "Drag Slots into the list"
@@ -110,7 +78,6 @@ final class GrantFlow {
         }
     }
 
-    /// The line under it, when the state has one.
     var subtitle: String? {
         switch state {
         case .waiting: "…or turn it on if it's already there."
@@ -119,7 +86,6 @@ final class GrantFlow {
         }
     }
 
-    /// The icon being dragged: the app itself, which is what the privacy list wants.
     var dragItem: NSItemProvider {
         NSItemProvider(contentsOf: Bundle.main.bundleURL) ?? NSItemProvider()
     }
@@ -133,9 +99,7 @@ final class GrantFlow {
         droppedAt = .now
     }
 
-    /// The `×`, and the end of a granted bar.
     func close() {
-        // Nothing the bar set in motion may reopen System Settings after it is gone.
         SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil
@@ -151,13 +115,8 @@ final class GrantFlow {
         }
     }
 
-    // MARK: - Showing
-
-    /// Reads the permission once before drawing anything, so an Allow… that the user
-    /// had already satisfied never flashes a bar.
     private func begin() async {
         await permissions.refresh()
-        // A second Allow… may have replaced this flow while the reading ran.
         guard Self.current === self else { return }
         guard !permission.isOn(in: permissions) else {
             onGranted?()
@@ -177,7 +136,6 @@ final class GrantFlow {
             defer: false
         )
         panel.animationBehavior = .none
-        // Above System Settings, whose window the bar sits beside.
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
@@ -186,8 +144,6 @@ final class GrantFlow {
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        // The bar belongs to Slots, so it stays out of screenshots like the stage is.
-        panel.sharingType = .none
 
         let host = HostingView(rootView: AnyView(GrantBar(flow: self)))
         host.safeAreaRegions = []
@@ -198,9 +154,6 @@ final class GrantFlow {
         startClock()
     }
 
-    /// Puts the bar beside System Settings' window: at its right edge, 130 pt below its
-    /// top, or at its left edge when the right has no room. With no window to sit
-    /// beside, the bar takes the pointer screen's right edge at the same height.
     private func place() {
         guard let panel else { return }
         let anchor = SystemSettings.windowFrame()
@@ -222,7 +175,6 @@ final class GrantFlow {
         } else {
             origin = CGPoint(x: visible.maxX - size.width, y: visible.maxY - Self.topInset - size.height)
         }
-        // Whatever the window did, the bar stays on the screen.
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
         panel.setFrame(NSRect(origin: origin, size: size), display: false)
@@ -236,12 +188,9 @@ final class GrantFlow {
         return NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
     }
 
-    // MARK: - Watching
-
     private func startClock() {
         clock?.invalidate()
         let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
-            // The run loop runs this on the main thread, which is where a tick belongs.
             MainActor.assumeIsolated { self?.pulse() }
         }
         // Common modes, so the bar keeps following the window during a drag.
@@ -249,8 +198,6 @@ final class GrantFlow {
         clock = timer
     }
 
-    /// Once a second: read the permission, keep the bar beside the window, and let a
-    /// drop that the list ignored turn orange.
     private func pulse() {
         Task {
             await permissions.refresh()
@@ -271,8 +218,6 @@ final class GrantFlow {
                     return
                 }
             }
-            // With no window to sit beside, the bar waits at the screen edge: a
-            // minimised System Settings is still the app the user is granting to.
             place()
             if state == .checking, let droppedAt, Date.now.timeIntervalSince(droppedAt) >= Self.patience {
                 state = .notShowingUp
@@ -283,8 +228,6 @@ final class GrantFlow {
     private func granted() {
         guard state != .granted else { return }
         state = .granted
-        // The permission is on, so no reopen is owed any more: the user may quit System
-        // Settings whenever they like.
         SystemSettings.cancelBringForward()
         clock?.invalidate()
         clock = nil
@@ -296,7 +239,6 @@ final class GrantFlow {
         }
     }
 
-    /// The bar's own panel. It never takes keys: it holds one drag and one click.
     private final class Panel: NSPanel {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }

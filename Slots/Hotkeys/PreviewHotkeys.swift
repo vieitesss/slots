@@ -1,28 +1,18 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The keys the Preview answers to while the pointer is over its card: `⌘S`, `⌘C`,
-/// and `1` through `5`.
-///
 /// They are Carbon Hot keys, the same mechanism the Capture and Open palette Hotkeys
 /// use, and for the same reason: Carbon delivers them whatever app is frontmost, so the
-/// Preview never asks Slots to activate or to take keyboard focus (ADR 0006). Each one
-/// lives only while the pointer is over the card, so the app underneath keeps its own
-/// `⌘S` and its `1`-`5` everywhere else.
+/// Preview never asks Slots to activate or to take keyboard focus (ADR 0006).
 @MainActor
 final class PreviewHotkeys {
-    /// `⌘S`: file the Shot into the Current Slot now.
     var onFile: (() -> Void)?
-    /// `⌘C`: copy the Shot and file it.
     var onCopy: (() -> Void)?
-    /// `1`-`5`: file the Shot into that Slot and make it current.
     var onSlot: ((Int) -> Void)?
 
     private var registrations: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
 
-    /// `'Sltp'`, a four-character code of its own: a press meant for the Hotkeys or
-    /// for another app's registration never lands here.
     private static let signature = OSType(0x536C_7470)
 
     private struct Binding {
@@ -31,15 +21,12 @@ final class PreviewHotkeys {
         let modifiers: UInt32
     }
 
-    /// The ids Carbon hands back, one per key.
     private enum Action: UInt32 {
         case file = 1
         case copy = 2
-        /// Slots 1 through 5 are this plus the Slot's number.
         case slot = 10
     }
 
-    /// `kVK_ANSI_1` through `kVK_ANSI_5`.
     private static let digitKeyCodes: [UInt32] = [
         UInt32(kVK_ANSI_1),
         UInt32(kVK_ANSI_2),
@@ -60,8 +47,6 @@ final class PreviewHotkeys {
         return bindings
     }
 
-    /// Registers every key the card answers to. A key another app, or one of the
-    /// Hotkeys, already holds is left to it: the card still answers to the rest.
     func register() {
         guard registrations.isEmpty else { return }
         installHandler()
@@ -80,7 +65,6 @@ final class PreviewHotkeys {
         }
     }
 
-    /// Gives every key back, so the app underneath has them again.
     func unregister() {
         for reference in registrations.values {
             UnregisterEventHotKey(reference)
@@ -104,7 +88,6 @@ final class PreviewHotkeys {
         )
     }
 
-    /// Runs the action an id stands for; false when the id is not one of ours.
     fileprivate func handle(_ id: EventHotKeyID) -> Bool {
         guard id.signature == Self.signature else { return false }
         switch id.id {
