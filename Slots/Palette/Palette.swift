@@ -666,12 +666,11 @@ final class Palette {
         // The session's operation does not say whether the drag was a drop or a cancel: a Shot
         // dropped back into the panel reports a cancel too. What ended the session does — `Esc`
         // under the key, a drop under the mouse up — and the pointer says whose drop it was.
-        let isCancelled = NSApp.currentEvent?.type == .keyDown
+        let isEscaped = NSApp.currentEvent?.type == .keyDown
         let isInside = isPointerInsidePanel
-        // Only a drag whose frame went to another app is a copy out of the panel: a cancelled drag
-        // and the panel's own drop are moves in the library, and leave no Copy behind.
-        endDragCopies(kept: !isCancelled && !isInside)
-        guard let id = draggingShot, isInside, !isCancelled, let target = dropTarget else { return }
+        let didAnotherAppTakeIt = !isEscaped && !isInside
+        endDragCopies(delivering: didAnotherAppTakeIt)
+        guard let id = draggingShot, isInside, !isEscaped, let target = dropTarget else { return }
         switch target {
         case .chip(let slot): moveShot(id, to: slot)
         case .stack(let index): reorderShot(id, to: index)
@@ -682,10 +681,10 @@ final class Palette {
         screen.map { panelFrame.contains(Self.stagePoint(NSEvent.mouseLocation, on: $0)) } ?? false
     }
 
-    private func endDragCopies(kept: Bool) {
+    private func endDragCopies(delivering: Bool) {
         var copy = dragCopies[dragNumber, default: DragCopy()]
         copy.ended = true
-        copy.delivered = kept
+        copy.delivered = delivering
         dragCopies[dragNumber] = copy
         settleDragCopy(dragNumber)
     }
