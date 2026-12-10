@@ -335,7 +335,11 @@ final class Preview {
 
     /// Hovering the card pauses the countdown, and it is also what lets the card take
     /// the mouse and the keys: everywhere else the click reaches the app underneath.
-    private func pollPointer() {
+    ///
+    /// This is the one answer to "is the pointer over the card": the countdown's tick asks
+    /// it, and so does the card's own hover exit, which asks at once so the mouse goes home
+    /// without waiting for a tick (issue #28).
+    func pollPointer() {
         // A card in flight takes no mouse: it is not something to click while it moves,
         // and the app underneath keeps its own clicks until it lands.
         guard phase == .resting, let origin else { return }
@@ -346,18 +350,10 @@ final class Preview {
             stage.takeMouse(true, on: origin.screen, owner: owner)
             hotkeys.register()
         } else {
-            pointerLeftCard()
+            isHovering = false
+            stage.takeMouse(false, on: origin.screen, owner: owner)
+            hotkeys.unregister()
         }
-    }
-
-    /// The pointer left the card: the mouse and the keys go back to the app underneath.
-    /// The card asks for this the moment the pointer exits, and the poll takes the same
-    /// path when it is the one that notices.
-    func pointerLeftCard() {
-        guard isHovering else { return }
-        isHovering = false
-        stage.takeMouse(false, on: origin?.screen, owner: owner)
-        hotkeys.unregister()
     }
 
     /// The card stops answering: its countdown pauses, and its keys and the mouse go home.
