@@ -8,7 +8,7 @@ struct PixelGridTests {
         #expect(PixelGrid.centre(of: 10.7, scale: 1) == 10.5)
     }
 
-    @Test func aPointAlreadyOnACentreStaysWhereItIs() {
+    @Test func aPointOnACentreStaysAndABoundaryTakesThePixelItOpens() {
         #expect(PixelGrid.centre(of: 10.25, scale: 2) == 10.25)
         #expect(PixelGrid.centre(of: 10, scale: 1) == 10.5)
     }

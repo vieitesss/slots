@@ -75,11 +75,12 @@ struct RenderTests {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
+        let unrepresentableLength: CGFloat = 1e30
         let id = try writeShot(
             in: root,
             pixelSize: CGSize(width: 100, height: 100),
             scale: 1,
-            crop: CGRect(x: 0, y: 0, width: 1e30, height: 100),
+            crop: CGRect(x: 0, y: 0, width: unrepresentableLength, height: 100),
             original: try whitePNG(CGSize(width: 100, height: 100))
         )
 
@@ -284,7 +285,7 @@ struct RenderTests {
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
-    @Test func aRequestMadeAfterARefreshWaitsForTheNewRender() async throws {
+    @Test func aRequestMadeAfterARefreshIsServedByThatRefreshsRender() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
@@ -319,7 +320,7 @@ struct RenderTests {
         #expect(isRed(image.pixel(x: 6, y: 6)))
     }
 
-    @Test func aCopyMadeBeforeTheRefreshReachesTheCacheStillGetsTheNewRender() async throws {
+    @Test func aCopyHeldUntilTheReleaseStillGetsTheNewRender() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
@@ -435,16 +436,16 @@ struct RenderTests {
         let image = try bitmap(try #require(flattenedPNG(in: root, id)))
         #expect(image.width == 60)
         #expect(image.height == 40)
-        for spot in [
-            CGPoint(x: 12, y: 2),   // line
-            CGPoint(x: 12, y: 20),  // arrow
-            CGPoint(x: 24, y: 6),   // ellipse
-            CGPoint(x: 10, y: 26),  // pen
-            CGPoint(x: 28, y: 30),  // highlighter
-            CGPoint(x: 42, y: 26),  // text label
-            CGPoint(x: 50, y: 6),   // loupe ring
+        for (mark, spot) in [
+            ("line", CGPoint(x: 12, y: 2)),
+            ("arrow", CGPoint(x: 12, y: 20)),
+            ("ellipse", CGPoint(x: 24, y: 6)),
+            ("pen", CGPoint(x: 10, y: 26)),
+            ("highlighter", CGPoint(x: 28, y: 30)),
+            ("text", CGPoint(x: 42, y: 26)),
+            ("loupe", CGPoint(x: 50, y: 6)),
         ] {
-            #expect(image.hasInk(near: spot), "nothing drawn at \(spot)")
+            #expect(image.hasInk(near: spot), "the \(mark) mark drew nothing at \(spot)")
         }
     }
 }
