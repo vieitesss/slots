@@ -1,23 +1,14 @@
 import SlotsKit
 import SwiftUI
 
-/// The style controls the swatch's popover and the style bar share: the eight inks, the three
-/// weights, and the fill or the zoom the tool has (spec 24, stories 51-55, 60).
-///
-/// Both surfaces arrange these same buttons their own way, so a change here is a change to both,
-/// and every change is one edit that becomes its tool's remembered style (story 61).
-
 extension Zoom {
-    /// A zoom as the spec writes it: "1.5×", "2×", "3×", "4×".
     var label: String {
         self == .x1_5 ? "1.5×" : "\(Int(rawValue))×"
     }
 }
 
-/// The eight inks, with the one in use ringed.
 struct InkChoices: View {
     let editor: Editor
-    /// How many inks to a row: four in the popover, eight in the bar.
     var columns = 4
     var size: CGFloat = 20
     var spacing: CGFloat = 6
@@ -47,7 +38,6 @@ struct InkChoices: View {
     }
 }
 
-/// The three weights: how thick the tool draws, and how big a text mark's letters start.
 struct WeightChoices: View {
     let editor: Editor
     var height: CGFloat = 22
@@ -68,8 +58,6 @@ struct WeightChoices: View {
     }
 }
 
-/// What the tool has besides its ink: a solid fill for the shapes that can hide what is under
-/// them, and the magnification for a Loupe (spec 24, stories 51-52, 55).
 struct ToolOptions: View {
     let editor: Editor
     var height: CGFloat = 22
@@ -78,8 +66,6 @@ struct ToolOptions: View {
     var body: some View {
         switch editor.styleTool {
         case .rectangle, .ellipse, .text:
-            // A filled text mark is a coloured label behind its letters, which is what Copy draws
-            // (spec 24, stories 51-53).
             Pill(label: "Fill", isChosen: editor.style.filled, height: height) {
                 editor.restyle { $0.filled.toggle() }
             }
@@ -97,8 +83,6 @@ struct ToolOptions: View {
     }
 }
 
-/// One choice drawn as a capsule: a weight, the fill, or a loupe's magnification. It draws itself
-/// at the width `EditorLayout` works the bar's own width out from, so the two agree.
 struct Pill: View {
     let label: String
     let isChosen: Bool

@@ -2,12 +2,6 @@ import AppKit
 import SlotsKit
 import SwiftUI
 
-/// The palette's Comment: a plain multi-line field under the large view, always there, entered
-/// with `Tab` or a click and saved as it is typed (spec 24, story 91).
-///
-/// It is shaded while it has the keys, and its corner says how to get in and out: `Tab` while the
-/// panel has the keys, `↩` while typing. The panel's key handler owns the ways in and out, so the
-/// field follows `Palette.isCommentFocused` rather than deciding for itself.
 struct PaletteCommentField: View {
     let palette: Palette
 
@@ -19,7 +13,6 @@ struct PaletteCommentField: View {
             .scrollContentBackground(.hidden)
             .textEditorStyle(.plain)
             .focused($isFocused)
-            // An empty Slot has no Comment to write: the field stays, out of reach.
             .disabled(!palette.hasShot)
             .padding(Self.inset)
             .background {
@@ -33,10 +26,8 @@ struct PaletteCommentField: View {
             .accessibilityLabel("Comment")
     }
 
-    /// The room the text keeps around its lines.
     private static let inset: CGFloat = 4
 
-    /// The ways in and out of the field, in its corner.
     private var hint: some View {
         Text(PaletteKeyRules.commentHint(isCommentFocused: palette.isCommentFocused))
             .font(.system(size: 9, design: .monospaced))
