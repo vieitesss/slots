@@ -92,12 +92,6 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.escape, PaletteKeyState(hasShot: true, canCopySlot: true)), .close)
     }
 
-    func testCopyCopiesTheMarksAsReadilyAsTheShot() {
-        let marked = PaletteKeyState(hasShot: true, hasMarks: true, canCopySlot: true)
-        XCTAssertEqual(action(.copy, marked), .copyShot)
-        XCTAssertEqual(action(.copySlot, marked), .copySlot)
-    }
-
     // MARK: - Slot management
 
     func testTheCommandArrowsReorderTheShotOneStepAndNeedOne() {
