@@ -294,7 +294,8 @@ enum EditorLayout {
     /// How much of the control row's labels is shown. The row shortens in three steps when it
     /// doesn't fit (spec 24, Editor).
     enum ControlRowStyle: Equatable {
-        /// Full labels: named chips, "<Slot name> · autosaves", Copy, Discard, Done.
+        /// Full labels: named chips, "<Slot name> · autosaves", Copy + Discard, Copy + Save,
+        /// Discard, and Save.
         case full
         /// Numbers-only chips and the saved Slot's name without "autosaves".
         case compact
@@ -322,16 +323,19 @@ enum EditorLayout {
         } else if let label = items.savedSlotLabel {
             widths.append(textWidth(style == .full ? "\(label) · autosaves" : label, font: controlFont))
         }
-        // The right side, in the order the row keeps room for: the Undo chip, Re-capture,
-        // Copy, Discard, Done.
+        // The right side, in the order the row keeps room for: the Undo chip, then a new Shot's
+        // Copy + Discard, Copy + Save, Discard, and Save, or a saved Shot's Re-capture,
+        // Copy + Save, and Save.
         var actions: [String] = []
         if items.isRecaptured {
             actions.append(style == .full ? "Undo Re-captured" : "Undo")
         }
-        if !items.isNew {
-            actions.append("Re-capture")
+        if items.isNew {
+            actions += ["Copy + Discard", "Copy + Save", "Discard"]
+        } else {
+            actions += ["Re-capture", "Copy + Save"]
         }
-        actions += items.isNew ? ["Copy", "Discard", "Done"] : ["Copy", "Done"]
+        actions.append("Save")
         widths += actions.map { actionWidth($0, style: style) }
         return widths.reduce(0, +) + controlSpacing * CGFloat(max(0, widths.count - 1))
     }
