@@ -250,7 +250,7 @@ final class Preview {
         return NSScreen.screens.contains { $0.displayID == screen.displayID }
     }
 
-    private func pollPointer() {
+    func pollPointer() {
         guard phase == .resting, let origin else { return }
         let hovering = Self.frame(on: origin.screen).contains(NSEvent.mouseLocation)
         guard hovering != isHovering else { return }
@@ -259,15 +259,10 @@ final class Preview {
             stage.takeMouse(true, on: origin.screen, owner: owner)
             hotkeys.register()
         } else {
-            pointerLeftCard()
+            isHovering = false
+            stage.takeMouse(false, on: origin.screen, owner: owner)
+            hotkeys.unregister()
         }
-    }
-
-    func pointerLeftCard() {
-        guard isHovering else { return }
-        isHovering = false
-        stage.takeMouse(false, on: origin?.screen, owner: owner)
-        hotkeys.unregister()
     }
 
     private func stopAnswering() {

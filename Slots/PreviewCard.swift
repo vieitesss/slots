@@ -47,9 +47,11 @@ struct PreviewCard: View {
         }
         .opacity(preview.glassOpacity)
         .onTapGesture { preview.openEditor() }
+        // The action row sits above the glass as a sibling, so SwiftUI fires this hover exit
+        // when the pointer moves onto it (issue #28).
         .onHover { isHovering in
             if !isHovering {
-                preview.pointerLeftCard()
+                preview.pollPointer()
             }
         }
     }
