@@ -656,7 +656,7 @@ final class Palette {
         store.canCopySlot(slot)
     }
 
-    /// Move to…: the Shot is appended to another Slot, which does not become the viewed one.
+    /// Move to…: the Shot goes to the top of another Slot, which does not become the viewed one.
     func moveShot(_ id: Shot.ID, to slot: Int) {
         guard slot != slotHolding(id) else { return }
         writeComment()
