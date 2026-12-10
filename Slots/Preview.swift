@@ -17,7 +17,7 @@ struct PreviewOrigin {
 final class Preview {
     static let size = PreviewCard.size
     static let margin = PreviewCard.margin
-    static let duration: TimeInterval = 5
+    static let countdown: TimeInterval = 5
     static let tick: TimeInterval = 1 / 30
     private static let thumbnailPixels = 1000
 
@@ -53,7 +53,7 @@ final class Preview {
     private let hotkeys = PreviewHotkeys()
     private var timer: Timer?
     private var isCopying = false
-    private var remaining = Preview.duration
+    private var remaining = Preview.countdown
     private var lastTick = Date.now
     private var flight = 0
     private var dragFile: URL?
@@ -104,7 +104,7 @@ final class Preview {
         dismiss()
         self.shot = shot
         self.origin = origin
-        remaining = Self.duration
+        remaining = Self.countdown
         lastTick = .now
         phase = .arriving
         morph = 0
@@ -245,7 +245,7 @@ final class Preview {
         lastTick = now
         guard !isHovering else { return }
         remaining -= elapsed
-        progress = max(0, remaining / Self.duration)
+        progress = max(0, remaining / Self.countdown)
         if remaining <= 0 {
             fileNow()
         }
@@ -287,7 +287,7 @@ final class Preview {
         pauseClock()
         hotkeys.unregister()
         isHovering = false
-        remaining = Self.duration
+        remaining = Self.countdown
         progress = 1
     }
 
