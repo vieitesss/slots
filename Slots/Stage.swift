@@ -11,7 +11,7 @@ final class Stage {
         var onEvicted: (@MainActor () -> Void)?
     }
 
-    struct Ownership<Owner: AnyObject> {
+    struct Ownership {
         private var current: Owner?
 
         mutating func claim(_ owner: Owner) -> Owner? {
@@ -82,7 +82,7 @@ final class Stage {
     private var surfaces: [Surface] = []
     private var content: ((NSScreen) -> AnyView)?
     private var keyHandler: ((NSEvent) -> Bool)?
-    private var ownership = Ownership<Owner>()
+    private var ownership = Ownership()
     private var isPresented = false
     private var scope: Scope = .everyScreen
     private var takesMouse = true
