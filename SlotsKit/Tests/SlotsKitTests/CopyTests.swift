@@ -277,6 +277,104 @@ struct CopyTests {
         #expect(fromSlot.height == single.height)
     }
 
+    @Test func copyOfMarkedShotsGivesThemInSlotOrderWithTheirOwnLabels() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let pasteboard = Self.privatePasteboard()
+
+        let first = try copyShot(in: root, comment: "first")
+        let middle = try copyShot(in: root, comment: "left out")
+        let last = try copyShot(in: root, comment: "")
+        try writeLibrary(in: root, slots: [(name: "Login bug", shots: [first, middle, last])])
+
+        let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
+        // Marked out of order: a copy still comes in the Slot's order, not the marks'.
+        try await store.copyShots([last, first], ofSlot: 1)
+
+        let items = try #require(pasteboard.pasteboardItems)
+        #expect(items.count == 2)
+        let names = try items.map { item -> String in
+            let string = try #require(item.string(forType: .fileURL))
+            return try #require(URL(string: string)).lastPathComponent
+        }
+        // The name keeps the Shot's place in the Slot, not its place among the marks.
+        #expect(names == ["login-bug-1.png", "login-bug-3.png"])
+        // A marked Shot without a Comment still gets its band: the label counts the marks.
+        for item in items {
+            let data = try #require(item.data(forType: .png))
+            let copied = try bitmap(data)
+            #expect(copied.width == 800, "a labelled band is as wide as Copy Slot's")
+            let imageHeight = 300
+            #expect(copied.height > imageHeight, "no band under \(copied.width)x\(copied.height)")
+            #expect(hasInk(copied, rows: imageHeight..<copied.height), "no label in the band")
+        }
+    }
+
+    /// The bands count the marks: a marked Copy of two Shots out of three draws the bands a Slot of
+    /// those two would, so `1/2`… `2/2` and never `1/3`… `3/3`.
+    @Test func copyOfMarkedShotsLabelsTheBandsOverTheMarks() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let pasteboard = Self.privatePasteboard()
+
+        let first = try copyShot(in: root, comment: "first")
+        let middle = try copyShot(in: root, comment: "left out")
+        let last = try copyShot(in: root, comment: "last")
+        try writeLibrary(in: root, slots: [(name: "Login bug", shots: [first, middle, last])])
+
+        let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
+        try await store.copyShots([first, last], ofSlot: 1)
+        let marked = try #require(pasteboard.pasteboardItems)
+
+        // The same two Shots in a Slot of their own, copied the way Copy Slot copies.
+        let wholeRoot = try makeRoot()
+        defer { removeRoot(wholeRoot) }
+        let wholeCaches = try makeRoot()
+        defer { removeRoot(wholeCaches) }
+        let wholePasteboard = Self.privatePasteboard()
+        let onlyFirst = try copyShot(in: wholeRoot, comment: "first")
+        let onlyLast = try copyShot(in: wholeRoot, comment: "last")
+        try writeLibrary(in: wholeRoot, slots: [(name: "Login bug", shots: [onlyFirst, onlyLast])])
+        let whole = try Store(root: wholeRoot, caches: wholeCaches, pasteboard: wholePasteboard)
+        try await whole.copySlot(1)
+        let reference = try #require(wholePasteboard.pasteboardItems)
+
+        #expect(marked.count == reference.count)
+        for (fromMarks, fromSlot) in zip(marked, reference) {
+            let markedPNG = try bitmap(try #require(fromMarks.data(forType: .png)))
+            let slotPNG = try bitmap(try #require(fromSlot.data(forType: .png)))
+            #expect(markedPNG.width == slotPNG.width)
+            #expect(markedPNG.height == slotPNG.height)
+            #expect(markedPNG.bytes == slotPNG.bytes, "the band is not the one Copy Slot draws")
+        }
+    }
+
+    @Test func copyOfOneMarkedShotCopiesExactlyLikeCopy() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let caches = try makeRoot()
+        defer { removeRoot(caches) }
+        let pasteboard = Self.privatePasteboard()
+
+        let first = try copyShot(in: root, comment: "only one")
+        let second = try copyShot(in: root, comment: "not this one")
+        try writeLibrary(in: root, slots: [(nil, [first, second])])
+
+        let store = try Store(root: root, caches: caches, pasteboard: pasteboard)
+        try await store.copy(first)
+        let copy = try copiedBitmap(pasteboard)
+        try await store.copyShots([first], ofSlot: 1)
+        let marked = try copiedBitmap(pasteboard)
+
+        // No label for one mark: the same band a plain Copy draws.
+        #expect(marked.width == copy.width)
+        #expect(marked.height == copy.height)
+    }
+
     @Test func copySlotOfASlotWithNoShotsCopiesNothing() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }

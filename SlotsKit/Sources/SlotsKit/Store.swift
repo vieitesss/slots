@@ -141,9 +141,9 @@ public final class Store {
         try storage.createShot(shot, originalPNG: png)
 
         var next = library
-        // Only Discard loses a Shot: an earlier pending Shot is filed at once.
+        // Only Discard loses a Shot: an earlier pending Shot is filed at once, at the top of the Slot.
         if let earlier = next.pendingShot, shots[earlier] != nil {
-            next.slots[next.currentSlot - 1].shots.append(earlier)
+            next.slots[next.currentSlot - 1].shots.insert(earlier, at: 0)
         }
         next.pendingShot = shot.id
         try commit(next)
@@ -156,7 +156,8 @@ public final class Store {
         try filePendingShot(into: library.currentSlot)
     }
 
-    /// Files the pending Shot into the given Slot, 1 through 5, and makes it current.
+    /// Files the pending Shot into the given Slot, 1 through 5, at the top of its stack, and makes
+    /// it current.
     public func filePendingShot(into slotNumber: Int) throws {
         guard let pending = library.pendingShot else { return }
         precondition(
@@ -165,7 +166,7 @@ public final class Store {
         )
 
         var next = library
-        next.slots[slotNumber - 1].shots.append(pending)
+        next.slots[slotNumber - 1].shots.insert(pending, at: 0)
         next.currentSlot = slotNumber
         next.pendingShot = nil
         try commit(next)
@@ -233,8 +234,9 @@ public final class Store {
 
     // MARK: - Slots
 
-    /// Moves a Shot to the end of another Slot. The Current Slot does not change,
-    /// and only `library.json` is rewritten: the Shot keeps its folder.
+    /// Moves a Shot to the top of another Slot, ahead of the Shots already there: the newest is
+    /// first. The Current Slot does not change, and only `library.json` is rewritten: the Shot keeps
+    /// its folder.
     public func moveShot(_ id: Shot.ID, to slotNumber: Int) async {
         precondition(
             library.slots.indices.contains(slotNumber - 1),
@@ -244,7 +246,7 @@ public final class Store {
 
         var next = library
         next.slots[from - 1].shots.removeAll { $0 == id }
-        next.slots[slotNumber - 1].shots.append(id)
+        next.slots[slotNumber - 1].shots.insert(id, at: 0)
         await stage(next)
     }
 

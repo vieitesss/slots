@@ -99,7 +99,7 @@ struct StoreTests {
         #expect(reloaded.shots[id]?.pixelSize == CGSize(width: 800, height: 600))
     }
 
-    @Test func filingAppendsIntoTheSlotAndMakesItCurrent() throws {
+    @Test func filingPutsTheShotFirstInTheSlotAndMakesItCurrent() throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
@@ -119,7 +119,8 @@ struct StoreTests {
         library = try libraryOnDisk(root)
         slots = try #require(library["slots"] as? [[String: Any]])
         #expect(library["currentSlot"] as? Int == 3)
-        #expect(slots[2]["shots"] as? [String] == [first.uuidString, second.uuidString])
+        // The newest Shot is the top of the stack, so it goes first, not last.
+        #expect(slots[2]["shots"] as? [String] == [second.uuidString, first.uuidString])
         // Filing is not a delete: both Shot folders stay.
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, first).path))
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, second).path))
@@ -141,7 +142,7 @@ struct StoreTests {
 
         // Filing, not discarding: both Shots survive a reload, which files the new pending Shot too.
         let reloaded = try Store(root: root)
-        #expect(reloaded.library.slots[0].shots == [first, second])
+        #expect(reloaded.library.slots[0].shots == [second, first])
         #expect(reloaded.shots[first] != nil)
         #expect(reloaded.shots[second] != nil)
     }
@@ -466,7 +467,7 @@ struct StoreTests {
         return id
     }
 
-    @Test func movingAShotAppendsItToTheTargetSlotAndKeepsTheCurrentSlot() async throws {
+    @Test func movingAShotPutsItInTheTargetSlotAndKeepsTheCurrentSlot() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
@@ -492,7 +493,7 @@ struct StoreTests {
         #expect(try Data(contentsOf: shotFolder(root, moved).appending(path: "shot.json")) == shotFile)
     }
 
-    @Test func movingAShotAppendsItAfterTheShotsAlreadyInTheTargetSlot() async throws {
+    @Test func movingAShotPutsItFirstInTheTargetSlot() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
 
@@ -503,10 +504,10 @@ struct StoreTests {
 
         await store.moveShot(moved, to: 5)
 
-        // The end of the target Slot, after the Shots already there.
-        #expect(store.library.slots[4].shots == [first, second, moved])
+        // The top of the target Slot, ahead of the Shots already there.
+        #expect(store.library.slots[4].shots == [moved, second, first])
         try await store.flush()
-        #expect(try slotsOnDisk(root)[4]["shots"] as? [String] == [first, second, moved].map(\.uuidString))
+        #expect(try slotsOnDisk(root)[4]["shots"] as? [String] == [moved, second, first].map(\.uuidString))
     }
 
     @Test func reorderingMovesAShotWithinItsSlotOnly() async throws {
@@ -518,20 +519,23 @@ struct StoreTests {
         let second = try capture(store)
         let third = try capture(store)
 
-        // ⌘↑ on the last Shot.
-        await store.reorderShot(third, by: -1)
-        #expect(store.library.slots[0].shots == [first, third, second])
+        // Each capture lands on the top of the stack, so the Slot runs newest first.
+        #expect(store.library.slots[0].shots == [third, second, first])
 
-        // A drag to the end, then ⌘↓ on a Shot already at the end.
-        await store.reorderShot(first, to: 2)
-        #expect(store.library.slots[0].shots == [third, second, first])
-        await store.reorderShot(first, by: 1)
-        #expect(store.library.slots[0].shots == [third, second, first])
+        // ⌘↑ on the Shot at the bottom of the stack.
+        await store.reorderShot(first, by: -1)
+        #expect(store.library.slots[0].shots == [third, first, second])
+
+        // A drag to the bottom, then ⌘↓ on a Shot already at the bottom.
+        await store.reorderShot(third, to: 2)
+        #expect(store.library.slots[0].shots == [first, second, third])
+        await store.reorderShot(third, by: 1)
+        #expect(store.library.slots[0].shots == [first, second, third])
 
         #expect(store.library.currentSlot == 1)
         try await store.flush()
         let slots = try slotsOnDisk(root)
-        #expect(slots[0]["shots"] as? [String] == [third, second, first].map(\.uuidString))
+        #expect(slots[0]["shots"] as? [String] == [first, second, third].map(\.uuidString))
     }
 
     @Test func viewingASlotMakesItTheCurrentSlot() async throws {
@@ -631,9 +635,9 @@ struct StoreTests {
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, deleted).path))
 
         try store.undoDelete(deleted)
-        #expect(store.library.slots[0].shots == [deleted, kept])
+        #expect(store.library.slots[0].shots == [kept, deleted])
         #expect(store.shots[deleted]?.pixelSize == CGSize(width: 8, height: 6))
-        #expect(try slotsOnDisk(root)[0]["shots"] as? [String] == [deleted, kept].map(\.uuidString))
+        #expect(try slotsOnDisk(root)[0]["shots"] as? [String] == [kept, deleted].map(\.uuidString))
 
         // The toast is gone: so is the folder.
         try store.deleteShot(kept)
@@ -656,7 +660,7 @@ struct StoreTests {
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, deleted).path))
 
         try store.undoDelete(deleted)
-        #expect(store.library.slots[0].shots == [deleted, kept])
+        #expect(store.library.slots[0].shots == [kept, deleted])
         #expect(store.shots[deleted] != nil)
 
         // A quit writes what is waiting and finalises the delete still undoable.
@@ -678,11 +682,11 @@ struct StoreTests {
         try store.deleteShot(third)
         #expect(store.library.slots[0].shots == [second])
 
-        // Undone in the order the user chooses, each Shot back where it was.
+        // Each Shot comes back where it sat in the newest-first order.
         try store.undoDelete(third)
-        #expect(store.library.slots[0].shots == [second, third])
+        #expect(store.library.slots[0].shots == [third, second])
         try store.undoDelete(first)
-        #expect(store.library.slots[0].shots == [first, second, third])
+        #expect(store.library.slots[0].shots == [third, second, first])
 
         // A quit: the pending writes land and the undo still open is finalised.
         try store.deleteShot(second)
@@ -690,7 +694,7 @@ struct StoreTests {
         #expect(FileManager.default.fileExists(atPath: shotFolder(root, second).path) == false)
 
         let reloaded = try Store(root: root)
-        #expect(reloaded.library.slots[0].shots == [first, third])
+        #expect(reloaded.library.slots[0].shots == [third, first])
         #expect(Set(reloaded.library.shotIDs) == Set(reloaded.shots.keys))
     }
 

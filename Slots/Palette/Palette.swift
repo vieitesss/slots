@@ -41,6 +41,10 @@ final class Palette {
     /// The Shot the large view shows, while one is chosen; nil until then, and whenever the
     /// viewed Slot has no Shots.
     private(set) var selected: Shot.ID?
+    /// The Shots marked in the stack: `⌘`-click or `Space` marks one, and Copy copies just these
+    /// (spec 24, Palette, marks). They are the viewed Slot's, so another Slot, a clear of it, or
+    /// a close leaves them behind.
+    private(set) var marked: Set<Shot.ID> = []
     /// The stack's cards, by Shot.
     private(set) var thumbnails: [Shot.ID: CGImage] = [:]
     /// The large view's image, from the Shot's flattened one.
@@ -169,6 +173,13 @@ final class Palette {
         return index
     }
 
+    /// The marked Shots, in the Slot's order: a copy of the marks comes as the Slot does, not as
+    /// the marks were made.
+    var markedShots: [Shot.ID] { shots.filter(marked.contains) }
+
+    /// How many Shots are marked, which the footer's Copy names.
+    var markedCount: Int { markedShots.count }
+
     /// The Capture Hotkey as the recorder prints it, which the empty Slot names.
     var captureBinding: String { hotkeys.settings.capture.display }
 
@@ -204,13 +215,15 @@ final class Palette {
     }
 
     /// What the panel's keys turn on: whether the Comment is being typed in, whether a chip holds
-    /// the rename field or the confirmation is up, and what the viewed Slot holds.
+    /// the rename field or the confirmation is up, what the viewed Slot holds, and whether Shots
+    /// are marked.
     var keyState: PaletteKeyState {
         PaletteKeyState(
             isCommentFocused: isCommentFocused,
             isRenaming: isRenaming,
             isConfirmingClear: isConfirmingClear,
             hasShot: hasShot,
+            hasMarks: !markedShots.isEmpty,
             canCopySlot: store.canCopySlot(currentSlot),
             canUndoDelete: deletedForUndo != nil
         )
@@ -306,6 +319,7 @@ final class Palette {
         endDrag()
         takesMouse = false
         selected = nil
+        marked = []
         hovered = nil
         thumbnails = [:]
         image = nil
@@ -323,6 +337,8 @@ final class Palette {
         switch PaletteKeyRules.action(for: key, in: keyState) {
         case .viewSlot(let slot): viewSlot(slot)
         case .select(let step): self.step(step)
+        case .toggleMark: toggleSelectedMark()
+        case .clearMarks: clearMarks()
         case .reorderShot(let step): reorderSelected(by: step)
         case .deleteShot: deleteSelectedShot()
         case .undoDelete: undoDelete()
@@ -385,6 +401,7 @@ final class Palette {
             guard !command else { return nil }
             switch event.charactersIgnoringModifiers {
             case "?": return .keyHints
+            case " ": return .toggleMark
             case let characters?: return Int(characters).map(PaletteKey.slot)
             case nil: return nil
             }
@@ -398,6 +415,8 @@ final class Palette {
     func viewSlot(_ slotNumber: Int) {
         guard (1...Library.slotCount).contains(slotNumber), slotNumber != currentSlot else { return }
         leaveComment()
+        // The marks are the viewed Slot's Shots: another Slot's are not them.
+        marked = []
         hovered = nil
         scrolling = PaletteScrolling()
         Task {
@@ -415,6 +434,36 @@ final class Palette {
     /// story 93).
     func selectCard(at distance: Int) {
         select(at: selectedIndex + distance)
+    }
+
+    // MARK: - Marks
+
+    /// `Space`: the selected Shot's mark goes on, or comes off (spec 24, Palette, marks).
+    func toggleSelectedMark() {
+        guard let id = selectedShot else { return }
+        toggleMark(id)
+    }
+
+    /// A `⌘`-click on a card: that Shot's mark goes on, or comes off, and the selection stays
+    /// where it was (spec 24, Palette, marks).
+    func toggleMark(at distance: Int) {
+        let shots = shots
+        let index = selectedIndex + distance
+        guard shots.indices.contains(index) else { return }
+        toggleMark(shots[index])
+    }
+
+    /// `Esc` with marks on the stack: the marks go and the panel stays. A second `Esc` closes it.
+    func clearMarks() {
+        marked = []
+    }
+
+    private func toggleMark(_ id: Shot.ID) {
+        if marked.contains(id) {
+            marked.remove(id)
+        } else {
+            marked.insert(id)
+        }
     }
 
     /// Moves the selection one Shot towards the start or the end of the Slot, and stops at the
@@ -468,6 +517,7 @@ final class Palette {
             return
         }
         startDeleteUndo(for: id)
+        marked.remove(id)
         guard wasSelected else { return }
         selected = shots.indices.contains(index) ? shots[index] : shots.last
         hovered = nil
@@ -582,6 +632,7 @@ final class Palette {
         }
         guard slot == currentSlot else { return }
         selected = nil
+        marked = []
         hovered = nil
         loadComment()
         loadImages()
@@ -611,11 +662,20 @@ final class Palette {
         onOpenEditor?(id, EditorHandover(screen: screen, card: card, shot: shot))
     }
 
-    /// `⌘C`, and the footer's Copy: the selected Shot as the panel shows it, with the Comment
-    /// still being typed already on the Shot (spec 24, story 94). The panel closes with it.
+    /// `⌘C`, and the footer's Copy: the marked Shots when any are marked, else the selected Shot
+    /// as the panel shows it, with the Comment still being typed already on the Shot (spec 24,
+    /// stories 94, Palette, marks). The panel closes with it.
     func copyShot() {
-        guard let id = selectedShot else { return }
-        copy(id)
+        let ids = markedShots
+        guard ids.count > 1 else {
+            guard let id = ids.first ?? selectedShot else { return }
+            copy(id)
+            return
+        }
+        let slot = currentSlot
+        performCopy(.marked(ids.count), doing: "copy \(ids.count) marked Shots") {
+            try await self.store.copyShots(ids, ofSlot: slot)
+        }
     }
 
     /// Copy, from the Shot's menu: the flattened image and its Comment band. The panel closes
@@ -656,10 +716,12 @@ final class Palette {
         store.canCopySlot(slot)
     }
 
-    /// Move to…: the Shot is appended to another Slot, which does not become the viewed one.
+    /// Move to…: the Shot goes to the top of another Slot, which does not become the viewed one.
+    /// It leaves the marks with its Slot.
     func moveShot(_ id: Shot.ID, to slot: Int) {
         guard slot != slotHolding(id) else { return }
         writeComment()
+        marked.remove(id)
         Task { await store.moveShot(id, to: slot) }
     }
 
