@@ -70,7 +70,7 @@ final class Stage {
         override var canBecomeMain: Bool { false }
 
         override func sendEvent(_ event: NSEvent) {
-            if event.type == .keyDown, keyHandler?(event) == true { return }
+            if offersKeyToSurface(event), keyHandler?(event) == true { return }
             super.sendEvent(event)
         }
 
@@ -80,8 +80,18 @@ final class Stage {
         /// `⌘Z` in the Comment is the session's one stack (spec 24, Undo) and the field's undo
         /// never gets it; every key the surface declines goes where it would have gone.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            if event.type == .keyDown, keyHandler?(event) == true { return true }
+            if offersKeyToSurface(event), keyHandler?(event) == true { return true }
             return super.performKeyEquivalent(with: event)
+        }
+
+        /// Whether this key is the surface's to answer, or the focused view's: an input method
+        /// composing marked text — Japanese, Chinese, Korean, a dead key on a layout with accents —
+        /// owns every key until it commits, so `↩` in the Comment closes the composition, not the
+        /// panel (spec 24, Palette, keys). Both paths that offer the surface a key ask here.
+        private func offersKeyToSurface(_ event: NSEvent) -> Bool {
+            guard event.type == .keyDown else { return false }
+            let isComposing = (firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+            return !isComposing
         }
     }
 
