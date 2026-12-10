@@ -513,6 +513,31 @@ struct StoreTests {
         #expect(slots[0]["shots"] as? [String] == [first, second, third].map(\.uuidString))
     }
 
+    @Test func quickReordersLeaveAnOrderTheStartDoesNot() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let store = try Store(root: root)
+        let a = try capture(store)
+        let b = try capture(store)
+        let c = try capture(store)
+        let d = try capture(store)
+        #expect(store.library.slots[0].shots == [d, c, b, a])
+
+        await store.reorderShot(d, to: 2)
+        #expect(store.library.slots[0].shots == [c, b, d, a])
+        await store.reorderShot(b, to: 3)
+        #expect(store.library.slots[0].shots == [c, d, a, b])
+        await store.reorderShot(c, to: 1)
+        #expect(store.library.slots[0].shots == [d, c, a, b])
+
+        #expect(store.library.slots[0].shots != [d, c, b, a])
+        #expect(Set(store.library.slots[0].shots) == [a, b, c, d])
+
+        try await store.flush()
+        #expect(try slotsOnDisk(root)[0]["shots"] as? [String] == [d, c, a, b].map(\.uuidString))
+    }
+
     @Test func viewingASlotMakesItTheCurrentSlot() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }

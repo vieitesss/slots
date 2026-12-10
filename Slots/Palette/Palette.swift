@@ -31,14 +31,18 @@ final class Palette {
     private(set) var clearingSlot: Int?
     private(set) var draggingShot: Shot.ID?
     private(set) var dropTarget: PaletteDropSpot?
-    private var dragCopies: [Int: DragCopy] = [:]
+    private let dragCopies = DragCopies<DragRenderKey>(discard: { files in
+        for folder in Set(files.map { $0.deletingLastPathComponent() }) {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    })
     private var dragNumber = 0
 
-    private struct DragCopy {
-        var file: URL?
-        var delivered = false
-        var ended = false
+    private enum DragRenderKey: Hashable {
+        case shot(Shot.ID)
+        case slot(Int)
     }
+
     var onOpenEditor: ((Shot.ID, EditorHandover) -> Void)?
 
     private static let commentWriteDelay = Duration.milliseconds(300)
@@ -59,7 +63,6 @@ final class Palette {
     private var scrollMonitor: Any?
     private var loadGeneration = 0
     private var shotsGeneration = 0
-    private var slotCopies: [Int: Task<[URL], any Error>] = [:]
 
     init(store: Store, stage: Stage, hotkeys: Hotkeys = .shared) {
         self.store = store
@@ -591,8 +594,8 @@ final class Palette {
         guard let id = ids.first else { return [] }
         draggingShot = id
         dragNumber += 1
+        dragCopies.start(drag: dragNumber)
         let number = dragNumber
-        dragCopies = dragCopies.filter { $0.value.file != nil || $0.key >= number - 2 }
         writeComment()
         return ids.map { id in
             ShotDragFile(id: id) { [weak self] in
@@ -603,11 +606,10 @@ final class Palette {
     }
 
     private func shotFile(_ id: Shot.ID, drag number: Int) async throws -> URL {
-        guard let file = try await store.copyFiles(for: id).first else {
-            throw PaletteDragError.noFile
+        let files = try await dragCopies.files(of: .shot(id), drag: number) {
+            try await self.store.copyFiles(for: id)
         }
-        dragCopies[number, default: DragCopy()].file = file
-        settleDragCopy(number)
+        guard let file = files.first else { throw PaletteDragError.noFile }
         return file
     }
 
@@ -615,26 +617,23 @@ final class Palette {
         guard store.library.slots.indices.contains(slot - 1) else { return [] }
         writeComment()
         let ordered = store.library.slots[slot - 1].shots
-        slotCopies = [:]
+        dragNumber += 1
+        dragCopies.start(drag: dragNumber)
+        let number = dragNumber
         return ordered.indices.map { index in
             SlotDragFile(id: index + 1, slot: slot) { [weak self] in
                 guard let self else { throw PaletteDragError.noFile }
-                return try await self.slotFile(slot, position: index + 1)
+                return try await self.slotFile(slot, position: index + 1, drag: number)
             }
         }
     }
 
-    private func slotFile(_ slot: Int, position: Int) async throws -> URL {
-        let files = try await slotCopy(slot).value
+    private func slotFile(_ slot: Int, position: Int, drag number: Int) async throws -> URL {
+        let files = try await dragCopies.files(of: .slot(slot), drag: number) {
+            try await self.store.copyFiles(forSlot: slot)
+        }
         guard files.indices.contains(position - 1) else { throw PaletteDragError.noFile }
         return files[position - 1]
-    }
-
-    private func slotCopy(_ slot: Int) -> Task<[URL], any Error> {
-        if let copy = slotCopies[slot] { return copy }
-        let copy = Task { try await store.copyFiles(forSlot: slot) }
-        slotCopies[slot] = copy
-        return copy
     }
 
     func dropTarget(at point: CGPoint) -> PaletteDropSpot? {
@@ -670,6 +669,7 @@ final class Palette {
         // The session's operation does not say whether the drag was a drop or a cancel: a Shot
         // dropped back into the panel reports a cancel too. What ended the session does — `Esc`
         // under the key, a drop under the mouse up — and the pointer says whose drop it was.
+        // Verified on macOS 27.0.1: re-check the ending event and the pointer after an OS update.
         let isEscaped = NSApp.currentEvent?.type == .keyDown
         let isInside = isPointerInsidePanel
         let didAnotherAppTakeIt = !isEscaped && !isInside
@@ -686,21 +686,7 @@ final class Palette {
     }
 
     private func endDragCopies(delivering: Bool) {
-        var copy = dragCopies[dragNumber, default: DragCopy()]
-        copy.ended = true
-        copy.delivered = delivering
-        dragCopies[dragNumber] = copy
-        settleDragCopy(dragNumber)
-    }
-
-    private func settleDragCopy(_ number: Int) {
-        guard let copy = dragCopies[number], copy.ended, let file = copy.file else { return }
-        dragCopies[number] = nil
-        if !copy.delivered { discard(file) }
-    }
-
-    private func discard(_ copy: URL) {
-        try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+        dragCopies.end(drag: dragNumber, kept: delivering)
     }
 
     private func pointerDropTarget() -> PaletteDropSpot? {
