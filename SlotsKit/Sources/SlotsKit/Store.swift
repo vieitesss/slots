@@ -35,6 +35,9 @@ public final class Store {
     @ObservationIgnored let clipboard: ClipboardWriter
     @ObservationIgnored private let writer: FileWriter
     @ObservationIgnored var refreshes: [Shot.ID: Task<Void, Never>] = [:]
+    /// The QR payloads read from each Shot's own image, kept with the `original` file they were read
+    /// from: a Re-capture writes a new file, so a read of the old capture is never served for it.
+    @ObservationIgnored var qrReads: [Shot.ID: QRRead] = [:]
     @ObservationIgnored private var undoableDeletes: [Shot.ID: Deleted] = [:]
     @ObservationIgnored private var writes: [Shot.ID: Task<Void, Never>] = [:]
 
@@ -153,6 +156,7 @@ public final class Store {
         next.pendingShot = nil
         try commit(next)
         shots[pending] = nil
+        forgetQRReads([pending])
     }
 
     func writeOriginal(_ png: Data, for id: Shot.ID) throws -> String {
@@ -262,6 +266,11 @@ public final class Store {
         try commit(next)
         undoableDeletes[id] = Deleted(shot: shot, slot: slot, index: index)
         shots[id] = nil
+        forgetQRReads([id])
+    }
+
+    private func forgetQRReads(_ ids: some Sequence<Shot.ID>) {
+        for id in ids { qrReads[id] = nil }
     }
 
     public func undoDelete(_ id: Shot.ID) throws {
@@ -299,6 +308,7 @@ public final class Store {
             try storage.deleteShot(id)
             shots[id] = nil
         }
+        forgetQRReads(slot.shots)
     }
 
     /// Writes everything waiting, including an edit made in this same event.
