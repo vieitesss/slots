@@ -463,8 +463,11 @@ private struct SlotRenameField: View {
         .textFieldStyle(.plain)
         .font(.system(size: 11, weight: .semibold))
         .focused($isFocused)
-        .onAppear { isFocused = palette.isRenaming }
-        .onChange(of: palette.isRenaming) { _, renaming in isFocused = renaming }
+        // The field joins the panel in the update that starts the rename, so the keyboard asked
+        // for on the spot lands before the field is there and is dropped; a turn later it sticks.
+        .onAppear {
+            Task { @MainActor in isFocused = true }
+        }
         .accessibilityLabel("Slot name")
     }
 }
