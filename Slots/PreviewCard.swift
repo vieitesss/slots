@@ -157,7 +157,9 @@ struct PreviewCard: View {
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.1)))
         }
-        .slotNameHint(preview.slotLabel(slot))
+        // The card sits at the top of the screen, so the name hangs below the chip and covers
+        // none of its neighbours instead of sitting over them.
+        .slotNameHint(preview.slotLabel(slot), placement: .below)
     }
 
     private var cardFrame: CGRect {
