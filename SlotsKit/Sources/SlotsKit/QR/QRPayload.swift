@@ -55,3 +55,22 @@ public enum QRPayload: Equatable, Sendable {
         }
     }
 }
+
+/// What a Shot's codes offer as one action: a single code names what it does, and several share a
+/// menu that lists them.
+extension Array where Element == QRPayload {
+    /// The action's label: the payload's own title for the one code, or the word on the menu that
+    /// stands in for several. `nil` when the Shot holds no code, so there is no action.
+    public var actionTitle: String? {
+        guard let first else { return nil }
+        return count == 1 ? first.title : "QR"
+    }
+
+    /// Whether the codes share one menu rather than one button.
+    public var showsMenu: Bool { count > 1 }
+}
+
+extension QRPayload {
+    /// The menu's help, for the codes it lists rather than the one action a button names.
+    public static let menuHelp = "Open or copy a QR code in this Shot"
+}
