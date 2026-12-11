@@ -68,6 +68,7 @@ struct ControlRow: View {
             action("Cancel", symbol: "xmark") { editor.cancelCrop() }
             action("Apply", symbol: "checkmark") { editor.applyCrop() }
         } else {
+            qrAction
             if editor.isRecaptured {
                 action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
             }
@@ -83,25 +84,34 @@ struct ControlRow: View {
         }
     }
 
+    private var qrAction: some View {
+        QRActionControl(payloads: editor.qr, use: editor.useQR) { title, symbol in
+            actionLabel(title, symbol: symbol)
+        }
+    }
+
     private var undoLabel: String {
         style == .full ? "Undo Re-captured" : "Undo"
     }
 
     private func action(_ title: String, symbol: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                if style != .icons {
-                    Text(title)
-                }
+        Button(action: run) { actionLabel(title, symbol: symbol) }
+            .help(title)
+    }
+
+    /// The row's look, shared by its buttons and the menu that stands in for one.
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            if style != .icons {
+                Text(title)
             }
-            .padding(.horizontal, 8)
-            .frame(height: Self.itemHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.1))
-            )
         }
-        .help(title)
+        .padding(.horizontal, 8)
+        .frame(height: Self.itemHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.1))
+        )
     }
 }

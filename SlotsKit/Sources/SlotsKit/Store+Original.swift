@@ -2,6 +2,12 @@ import CoreGraphics
 import Foundation
 
 extension Store {
+    /// One QR read held in memory, tied to the `original` file it came from.
+    struct QRRead: Sendable {
+        let original: String
+        let payloads: [QRPayload]
+    }
+
     /// The Shot's original, downsampled so its longest side is `maxPixelSize`.
     ///
     /// It is not `flattened.png`: the Markup is not drawn into this image, so a mark stays editable
@@ -14,12 +20,23 @@ extension Store {
     /// The QR codes in the Shot's own image, decoded and read as they are found.
     ///
     /// One call for every surface that offers them, so the file read, the decode and Vision happen
-    /// off the main actor here and not in each caller.
+    /// off the main actor here and not in each caller. What it reads is remembered until the Shot's
+    /// image changes, so the editor and the palette do not read the same capture twice.
     public func qrPayloads(for id: Shot.ID) async throws -> [QRPayload] {
         guard let shot = shots[id] else { throw RenderError.unknownShot(id) }
-        return try await decodedOriginal(of: shot, id: id, maxPixelSize: capturedPixels(of: shot)) {
+        if let read = qrReads[id], read.original == shot.original { return read.payloads }
+        let payloads = try await decodedOriginal(
+            of: shot,
+            id: id,
+            maxPixelSize: capturedPixels(of: shot)
+        ) {
             QRReader.payloads(in: $0)
         }
+        // A Re-capture may have landed while the read ran: only the image it read is remembered.
+        if shots[id]?.original == shot.original {
+            qrReads[id] = QRRead(original: shot.original, payloads: payloads)
+        }
+        return payloads
     }
 
     private func capturedPixels(of shot: Shot) -> Int {

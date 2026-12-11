@@ -52,4 +52,34 @@ struct StoreQRPayloadTests {
 
         #expect(try await store.qrPayloads(for: id).isEmpty)
     }
+
+    @Test func aReadPayloadStaysInMemory() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let size = CGSize(width: 400, height: 300)
+        let canvas = try #require(QRFixtures.canvas(size, [("hello slots", CGPoint(x: 60, y: 20))]))
+        let id = try writeShot(in: root, pixelSize: size, scale: 1, original: try QRFixtures.png(canvas))
+        let store = try Store(root: root)
+
+        #expect(try await store.qrPayloads(for: id) == [.text("hello slots")])
+
+        // The image is replaced behind the Store's back: a second read answers from memory.
+        try whitePNG(size).write(to: shotFolder(root, id).appending(path: "original.png"))
+        #expect(try await store.qrPayloads(for: id) == [.text("hello slots")])
+    }
+
+    @Test func aRecaptureReadsTheNewImage() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let size = CGSize(width: 400, height: 300)
+        let canvas = try #require(QRFixtures.canvas(size, [("hello slots", CGPoint(x: 60, y: 20))]))
+        let id = try writeShot(in: root, pixelSize: size, scale: 1, original: try QRFixtures.png(canvas))
+        let store = try Store(root: root)
+        let session = EditSession(shot: id, store: store)
+
+        #expect(try await store.qrPayloads(for: id) == [.text("hello slots")])
+
+        try session.recapture(png: try whitePNG(size), pixelSize: size, scale: 1)
+        #expect(try await store.qrPayloads(for: id).isEmpty)
+    }
 }

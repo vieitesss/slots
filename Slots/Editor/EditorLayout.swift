@@ -219,6 +219,7 @@ enum EditorLayout {
         var savedSlotLabel: String?
         var isNew: Bool
         var isRecaptured: Bool
+        var qr: [QRPayload]
     }
 
     enum ControlRowStyle: Equatable {
@@ -246,6 +247,9 @@ enum EditorLayout {
             widths.append(textWidth(style == .full ? "\(label) · autosaves" : label, font: controlFont))
         }
         var actions: [String] = []
+        if let title = items.qr.actionTitle {
+            actions.append(title)
+        }
         if items.isRecaptured {
             actions.append(style == .full ? "Undo Re-captured" : "Undo")
         }

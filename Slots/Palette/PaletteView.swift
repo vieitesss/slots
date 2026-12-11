@@ -10,6 +10,8 @@ struct PaletteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let selectionAnimation = Animation.easeOut(duration: 0.22)
+    /// How much of a QR code's decoded payload a Shot menu item shows, when the Shot holds several.
+    private static let qrLabelCharacters = 40
 
     private var panelFrame: CGRect { palette.panelFrame }
 
@@ -138,11 +140,15 @@ struct PaletteView: View {
     }
 
     private func shotMenu(_ id: Shot.ID) -> some View {
-        Group {
+        let qr = palette.qrPayloads(id)
+        return Group {
             Button("Copy") { palette.copy(id) }
             Button("Copy Image") { palette.copyImage(id) }
             Button("Copy Comment") { palette.copyComment(id) }
                 .disabled(!palette.canCopyComment(id))
+            ForEach(qr, id: \.decoded) { payload in
+                Button(qrLabel(payload, of: qr)) { palette.useQR(payload) }
+            }
             Menu("Move to…") {
                 ForEach(otherSlots(than: id), id: \.self) { slot in
                     Button(palette.slotLabel(slot)) { palette.moveShot(id, to: slot) }
@@ -151,6 +157,15 @@ struct PaletteView: View {
             Divider()
             Button("Delete") { palette.deleteShot(id) }
         }
+    }
+
+    /// A Shot's QR item says what it does, and which code it is when the Shot holds several.
+    private func qrLabel(_ payload: QRPayload, of codes: [QRPayload]) -> String {
+        guard codes.showsMenu else { return payload.title }
+        let decoded = payload.decoded
+        guard decoded.count > Self.qrLabelCharacters else { return "\(payload.title) · \(decoded)" }
+        let short = decoded.prefix(Self.qrLabelCharacters - 1)
+        return "\(payload.title) · \(short)…"
     }
 
     private func otherSlots(than id: Shot.ID) -> [Int] {
