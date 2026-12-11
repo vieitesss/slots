@@ -64,6 +64,7 @@ final class Palette {
     private var scrollMonitor: Any?
     private var loadGeneration = 0
     private var shotsGeneration = 0
+    private var qrGeneration = 0
 
     init(store: Store, stage: Stage, hotkeys: Hotkeys = .shared) {
         self.store = store
@@ -225,6 +226,7 @@ final class Palette {
         scrolling = PaletteScrolling()
         loadGeneration += 1
         shotsGeneration += 1
+        qrGeneration += 1
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -305,6 +307,7 @@ final class Palette {
             selected = nil
             loadComment()
             loadImages()
+            loadQRCodes()
         }
     }
 
@@ -914,19 +917,21 @@ final class Palette {
     }
 
     /// Reads the QR codes of the Shots in the shown Slot, off the main thread, so the Shot menu can
-    /// offer them. What arrived before the menu opens is what the menu shows.
+    /// offer them. The Store keeps what it read; a read the palette replaced is dropped.
     private func loadQRCodes() {
+        qrGeneration += 1
+        let generation = qrGeneration
         let shots = shots
         qr = qr.filter { shots.contains($0.key) }
-        for id in shots where qr[id] == nil {
+        for id in shots {
             Task {
                 do {
                     let payloads = try await store.qrPayloads(for: id)
-                    guard isOpen, shots.contains(id) else { return }
+                    guard generation == qrGeneration, isOpen else { return }
                     qr[id] = payloads
                 } catch {
                     // A Shot deleted or replaced while the read ran is not worth reporting.
-                    guard isOpen, shots.contains(id) else { return }
+                    guard generation == qrGeneration, isOpen else { return }
                     report(error, doing: "read the QR codes in Shot \(id.uuidString)")
                 }
             }
