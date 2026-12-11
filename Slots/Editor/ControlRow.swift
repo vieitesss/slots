@@ -84,25 +84,9 @@ struct ControlRow: View {
         }
     }
 
-    /// One code is a button that says what it does; several are a menu that lists them all.
-    @ViewBuilder private var qrAction: some View {
-        if let title = EditorLayout.qrActionTitle(editor.qr) {
-            if editor.qr.count == 1, let payload = editor.qr.first {
-                action(title, symbol: payload.systemImage) { editor.useQR(payload) }
-            } else {
-                Menu {
-                    ForEach(editor.qr, id: \.decoded) { payload in
-                        Button(payload.decoded) { editor.useQR(payload) }
-                    }
-                } label: {
-                    actionLabel(title, symbol: "qrcode")
-                }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Open or copy a QR code in this Shot")
-                .accessibilityLabel("QR")
-            }
+    private var qrAction: some View {
+        QRActionControl(payloads: editor.qr, use: editor.useQR) { title, symbol in
+            actionLabel(title, symbol: symbol)
         }
     }
 

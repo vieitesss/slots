@@ -125,25 +125,9 @@ struct PreviewCard: View {
         .frame(height: Self.actionsHeight)
     }
 
-    @ViewBuilder
     private var qrButton: some View {
-        if preview.qr.count == 1, let payload = preview.qr.first {
-            actionButton(payload.title, systemImage: payload.systemImage, help: payload.help) {
-                preview.useQR(payload)
-            }
-        } else if preview.qr.count > 1 {
-            Menu {
-                ForEach(preview.qr, id: \.decoded) { payload in
-                    Button(payload.decoded) { preview.useQR(payload) }
-                }
-            } label: {
-                actionLabel("qrcode")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Open or copy a QR code in this Shot")
-            .accessibilityLabel("QR")
+        QRActionControl(payloads: preview.qr, use: preview.useQR) { _, symbol in
+            actionLabel(symbol)
         }
     }
 

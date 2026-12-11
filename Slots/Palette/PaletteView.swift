@@ -147,7 +147,7 @@ struct PaletteView: View {
             Button("Copy Comment") { palette.copyComment(id) }
                 .disabled(!palette.canCopyComment(id))
             ForEach(qr, id: \.decoded) { payload in
-                Button(qrLabel(payload, of: qr.count)) { palette.useQR(payload) }
+                Button(qrLabel(payload, of: qr)) { palette.useQR(payload) }
             }
             Menu("Move to…") {
                 ForEach(otherSlots(than: id), id: \.self) { slot in
@@ -160,8 +160,8 @@ struct PaletteView: View {
     }
 
     /// A Shot's QR item says what it does, and which code it is when the Shot holds several.
-    private func qrLabel(_ payload: QRPayload, of count: Int) -> String {
-        guard count > 1 else { return payload.title }
+    private func qrLabel(_ payload: QRPayload, of codes: [QRPayload]) -> String {
+        guard codes.showsMenu else { return payload.title }
         let decoded = payload.decoded
         guard decoded.count > Self.qrLabelCharacters else { return "\(payload.title) · \(decoded)" }
         let short = decoded.prefix(Self.qrLabelCharacters - 1)

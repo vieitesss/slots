@@ -247,7 +247,7 @@ enum EditorLayout {
             widths.append(textWidth(style == .full ? "\(label) · autosaves" : label, font: controlFont))
         }
         var actions: [String] = []
-        if let title = qrActionTitle(items.qr) {
+        if let title = items.qr.actionTitle {
             actions.append(title)
         }
         if items.isRecaptured {
@@ -281,13 +281,6 @@ enum EditorLayout {
     }
 
     private static let actionIconWidth: CGFloat = 13
-
-    /// The QR action's label: the payload's own title for the one code, or the word on the menu that
-    /// stands in for several. `nil` when the Shot holds no code, so the row has no action to count.
-    static func qrActionTitle(_ qr: [QRPayload]) -> String? {
-        guard let first = qr.first else { return nil }
-        return qr.count == 1 ? first.title : "QR"
-    }
 
     private static func textWidth(_ text: String, font: NSFont) -> CGFloat {
         (text as NSString).size(withAttributes: [.font: font]).width
