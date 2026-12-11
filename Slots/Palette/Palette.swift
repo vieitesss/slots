@@ -20,6 +20,7 @@ final class Palette {
     private(set) var selected: Shot.ID?
     private(set) var marked: Set<Shot.ID> = []
     private(set) var thumbnails: [Shot.ID: CGImage] = [:]
+    private(set) var qr: [Shot.ID: [QRPayload]] = [:]
     private(set) var image: CGImage?
     private(set) var hovered: Int?
     private(set) var comment = ""
@@ -175,6 +176,7 @@ final class Palette {
         startMonitors()
         loadComment()
         loadImages()
+        loadQRCodes()
         trackShots()
     }
 
@@ -218,6 +220,7 @@ final class Palette {
         marked = []
         hovered = nil
         thumbnails = [:]
+        qr = [:]
         image = nil
         scrolling = PaletteScrolling()
         loadGeneration += 1
@@ -516,6 +519,20 @@ final class Palette {
         performCopy(.comment, doing: "copy the Comment of Shot \(id.uuidString)") {
             try await self.store.copyComment(id)
         }
+    }
+
+    /// The codes the Shot showed when the palette last read them.
+    func qrPayloads(_ id: Shot.ID) -> [QRPayload] {
+        qr[id] ?? []
+    }
+
+    /// The code's link opens in the browser; its text goes to the pasteboard. Either way the
+    /// palette closes, as every palette copy does.
+    func useQR(_ payload: QRPayload) {
+        guard isOpen else { return }
+        let screen = self.screen
+        close()
+        QRAction.perform(payload, store: store, stage: stage, on: screen)
     }
 
     func canCopyComment(_ id: Shot.ID) -> Bool {
@@ -859,6 +876,7 @@ final class Palette {
                 guard let self, self.isOpen, generation == self.shotsGeneration else { return }
                 self.loadComment()
                 self.loadImages()
+                self.loadQRCodes()
                 self.observeShots(generation: generation)
             }
         }
@@ -891,6 +909,26 @@ final class Palette {
                 image = large
             } catch {
                 report(error, doing: "show Shot \(id.uuidString)")
+            }
+        }
+    }
+
+    /// Reads the QR codes of the Shots in the shown Slot, off the main thread, so the Shot menu can
+    /// offer them. What arrived before the menu opens is what the menu shows.
+    private func loadQRCodes() {
+        let shots = shots
+        qr = qr.filter { shots.contains($0.key) }
+        for id in shots where qr[id] == nil {
+            Task {
+                do {
+                    let payloads = try await store.qrPayloads(for: id)
+                    guard isOpen, shots.contains(id) else { return }
+                    qr[id] = payloads
+                } catch {
+                    // A Shot deleted or replaced while the read ran is not worth reporting.
+                    guard isOpen, shots.contains(id) else { return }
+                    report(error, doing: "read the QR codes in Shot \(id.uuidString)")
+                }
             }
         }
     }
