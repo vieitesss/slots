@@ -104,7 +104,7 @@ struct PaletteView: View {
             }
         }
         .contextMenu { slotMenu(slot) }
-        .help(chipHelp(slot))
+        .slotHelp(chipHelp(slot), placement: .below)
     }
 
     private func chipBody(_ slot: Int) -> some View {

@@ -1,82 +1,98 @@
+import AppKit
+import SlotsKit
 import SwiftUI
 
 /// Shows a Slot's name beside its chip once the pointer rests on the chip, and names the chip
 /// "File into <name>" for VoiceOver.
 ///
-/// The hint takes no part in the row's layout: the chip keeps its number and its size, the hint is
-/// drawn over the stage, and it takes no hits, so the pointer keeps talking to the chip underneath.
-/// It appears far sooner than the system's `.help` tooltip, and leaves at once so a stale name
-/// never sits under the pointer.
+/// The name draws in a panel of its own, placed in screen coordinates, so it hangs below a chip
+/// that sits at the bottom edge of the window holding it and covers none of the chips beside it.
+/// The panel takes no click and can never become key, so the palette, the Preview and the editor
+/// keep the pointer, the keyboard and the focus. The name appears far sooner than the system's
+/// `.help` tooltip, and leaves at once so a stale name never sits under the pointer.
 struct SlotNameHint: ViewModifier {
-    /// Which side of the chip the hint hangs on.
-    enum Placement {
-        /// Above the chip's leading edge, over whatever sits behind the chip. The default.
-        case above
-        /// Below the chip's leading edge, with an arrow back up at it, so the hint covers no chip.
-        case below
-
-        /// How the overlay lines the hint up with the chip, before the guide below moves it clear.
-        var alignment: Alignment { self == .below ? .bottomLeading : .topLeading }
-
-        /// The room the callout keeps above its box for the arrow back at the chip.
-        var arrowHeight: CGFloat { self == .below ? SlotNameHint.arrow.height : 0 }
-    }
-
-    let name: String
+    let text: String
     /// False for a chip that shows the whole name already, where the hint would repeat it.
     let showsHint: Bool
-    let placement: Placement
+    let placement: SlotHintPlacement
 
-    @State private var isHinted = false
+    @State private var panel = SlotHintPanel()
     @State private var rest: Task<Void, Never>?
 
     /// Long enough that crossing a chip does not flash its name, short enough to feel immediate.
     private static let restDelay: Duration = .milliseconds(300)
-    private static let maximumWidth: CGFloat = 220
-    /// Read from the alignment guide, whose closure runs off the main actor.
-    private nonisolated static let gap: CGFloat = 6
-    private static let cornerRadius: CGFloat = 6
-    /// A pointing callout's arrow: narrow enough to read as a pointer, tall enough that the box
-    /// below it starts clear of the gap and so hangs under the card's bottom edge, not over it.
-    /// Read from `Placement`, which is not main actor-isolated.
-    private nonisolated static let arrow = CGSize(width: 12, height: 10)
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: placement.alignment) {
-                if isHinted {
-                    hint
-                }
+            .background(ChipScreenRect { panel.anchor($0) })
+            .onHover { settle($0) }
+            .onDisappear {
+                rest?.cancel()
+                rest = nil
+                panel.release()
             }
-            .onHover { resting in settle(resting) }
-            .onDisappear { rest?.cancel() }
+    }
+
+    private func settle(_ resting: Bool) {
+        rest?.cancel()
+        rest = nil
+        guard resting, showsHint else {
+            panel.hide()
+            return
+        }
+        rest = Task { @MainActor in
+            try? await Task.sleep(for: Self.restDelay)
+            guard !Task.isCancelled else { return }
+            panel.show(text, placement: placement)
+        }
+    }
+}
+
+extension View {
+    /// Makes a Slot's chip name itself "File into <name>" for VoiceOver and show that name beside
+    /// itself once the pointer rests on it.
+    func slotNameHint(
+        _ name: String,
+        showsHint: Bool = true,
+        placement: SlotHintPlacement = .above
+    ) -> some View {
+        modifier(SlotNameHint(text: name, showsHint: showsHint, placement: placement))
             .accessibilityLabel("File into \(name)")
     }
 
-    @ViewBuilder
-    private var hint: some View {
-        switch placement {
-        case .above:
-            callout.alignmentGuide(.top) { $0[.bottom] + Self.gap }
-        case .below:
-            callout.alignmentGuide(.bottom) { $0[.top] - Self.gap }
-        }
+    /// The fast stand-in for the system's `.help`: shows `text` beside the chip once the pointer
+    /// rests on it, and keeps `text` as what VoiceOver reads for the chip.
+    func slotHelp(_ text: String, placement: SlotHintPlacement = .above) -> some View {
+        modifier(SlotNameHint(text: text, showsHint: true, placement: placement))
+            .accessibilityHint(text)
     }
+}
 
-    /// Holds a small name up to a sensible width, and ellipsises the tail of one that is longer.
-    private var callout: some View {
-        Text(name)
+/// A Slot's name in the glass callout the hint's panel draws, the same on every surface so a chip's
+/// name reads the same in the palette, over a Preview and in the editor.
+private struct SlotNameHintCallout: View {
+    let text: String
+    let placement: SlotHintPlacement
+
+    private static let maximumWidth: CGFloat = 220
+    private static let cornerRadius: CGFloat = 6
+    /// A pointing callout's arrow: narrow enough to read as a pointer, tall enough that the box
+    /// below it starts clear of the gap.
+    private static let arrow = CGSize(width: 12, height: 10)
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
-            .padding(.top, placement.arrowHeight)
+            .padding(.top, placement == .below ? Self.arrow.height : 0)
             .glassEffect(.regular, in: glass)
-            // A chip proposes its own small width to its overlay; `fixedSize` is what lets the
-            // hint take the width it needs, up to `maximumWidth`, where the text truncates.
+            // The panel proposes no width; `fixedSize` is what lets the callout take the width it
+            // needs, up to `maximumWidth`, where the text truncates.
             .frame(maxWidth: Self.maximumWidth, alignment: .leading)
             .fixedSize()
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 
@@ -90,7 +106,7 @@ struct SlotNameHint: ViewModifier {
     }
 
     /// A rounded box with an arrow rising from its top edge, so the callout reads as hanging from
-    /// the chip above it rather than floating under the card. The arrow sits in the hint's top
+    /// the chip above it rather than floating under it. The arrow sits in the callout's top
     /// padding, and starts clear of the box's leading corner so its base meets the straight edge.
     private struct PointingBox: Shape {
         let arrow: CGSize
@@ -115,30 +131,99 @@ struct SlotNameHint: ViewModifier {
             return path
         }
     }
+}
 
-    private func settle(_ resting: Bool) {
-        rest?.cancel()
-        rest = nil
-        guard resting, showsHint else {
-            isHinted = false
-            return
-        }
-        rest = Task { @MainActor in
-            try? await Task.sleep(for: Self.restDelay)
-            guard !Task.isCancelled else { return }
-            isHinted = true
-        }
+/// The borderless panel that draws one chip's name: it sits where the chip is on screen, outside
+/// the window the chip is drawn in, and takes nothing from that window.
+@MainActor
+private final class SlotHintPanel {
+    /// The view behind the chip, read for its rect when the name is shown: SwiftUI does not lay a
+    /// view out again when it moves without resizing, so a rect cached at layout time goes stale.
+    private weak var chip: ChipScreenRect.Reporter?
+    private var panel: NSPanel?
+    private var host: NSHostingView<AnyView>?
+
+    func anchor(_ chip: ChipScreenRect.Reporter) {
+        self.chip = chip
+    }
+
+    func show(_ text: String, placement: SlotHintPlacement) {
+        guard let chip = chip?.screenRect else { return }
+        let host = makeHost()
+        host.rootView = AnyView(SlotNameHintCallout(text: text, placement: placement))
+        let size = host.fittingSize
+        guard let panel, size.width > 0, size.height > 0 else { return }
+        host.frame = CGRect(origin: .zero, size: size)
+        panel.setFrame(
+            SlotHintLayout.frame(forChip: chip, hintSize: size, placement: placement),
+            display: false
+        )
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+    }
+
+    func release() {
+        panel?.close()
+        panel = nil
+        host = nil
+        chip = nil
+    }
+
+    private func makeHost() -> NSHostingView<AnyView> {
+        if let host { return host }
+        let panel = HintWindow(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.animationBehavior = .none
+        // A step above the stage, so a surface that reorders its panels never buries the name.
+        panel.level = NSWindow.Level(rawValue: Stage.level.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isMovable = false
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        panel.contentView = host
+        self.panel = panel
+        self.host = host
+        return host
     }
 }
 
-extension View {
-    /// Makes a Slot's chip name itself "File into <name>" for VoiceOver and show that name beside
-    /// itself once the pointer rests on it.
-    func slotNameHint(
-        _ name: String,
-        showsHint: Bool = true,
-        placement: SlotNameHint.Placement = .above
-    ) -> some View {
-        modifier(SlotNameHint(name: name, showsHint: showsHint, placement: placement))
+private final class HintWindow: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Sits behind the chip so the hint can ask it, when the hint shows, where the chip is on screen.
+private struct ChipScreenRect: NSViewRepresentable {
+    let adopt: (Reporter) -> Void
+
+    func makeNSView(context: Context) -> Reporter {
+        let view = Reporter()
+        adopt(view)
+        return view
+    }
+
+    func updateNSView(_ view: Reporter, context: Context) {}
+
+    final class Reporter: NSView {
+        /// In AppKit's screen space: the origin is the bottom-left corner of the main display and
+        /// y grows up.
+        var screenRect: CGRect? {
+            guard let window else { return nil }
+            return window.convertToScreen(convert(bounds, to: nil))
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

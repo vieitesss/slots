@@ -4,6 +4,9 @@ import SwiftUI
 
 @MainActor
 final class Stage {
+    /// The stage's window level. A window that must draw over the stage names its level from here.
+    static let level: NSWindow.Level = .screenSaver
+
     @MainActor
     final class Owner {
         var onEvicted: (@MainActor () -> Void)?
@@ -324,7 +327,7 @@ final class Stage {
             defer: false
         )
         panel.animationBehavior = .none
-        panel.level = .screenSaver
+        panel.level = Self.level
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
