@@ -30,6 +30,7 @@ final class Editor {
     private(set) var comment: String
     var isCommentFocused = false
     private(set) var isRecaptured = false
+    private(set) var qr: [QRPayload] = []
     private(set) var tool = MarkupTool.select
     private(set) var isToolLocked = false
     private(set) var selectedMark: Mark.ID?
@@ -64,6 +65,7 @@ final class Editor {
     private let screen: NSScreen
     private var timer: Timer?
     private var commentWrite: Task<Void, Never>?
+    private var qrRead: Task<Void, Never>?
     private static let commentWriteDelay = Duration.milliseconds(300)
     private var takesMouse = false
     private var isEnded = false
@@ -136,6 +138,32 @@ final class Editor {
                 report(error, doing: "show the Shot")
             }
         }
+        readQRCodes()
+    }
+
+    /// Reads the QR codes in the Shot's own image, not the crop or the Markup, off the main thread.
+    /// The Store keeps what it read, so a Re-capture is the only read that costs a decode.
+    private func readQRCodes() {
+        qrRead?.cancel()
+        qr = []
+        qrRead = Task {
+            do {
+                let payloads = try await store.qrPayloads(for: shotID)
+                guard !Task.isCancelled else { return }
+                qr = payloads
+            } catch {
+                // A read that was replaced belongs to an editor that has moved on, so its failure is
+                // not worth reporting.
+                guard !Task.isCancelled else { return }
+                report(error, doing: "read the QR codes in this Shot")
+            }
+        }
+    }
+
+    /// The code's link opens in the browser; its text goes to the pasteboard. Neither saves, discards
+    /// or closes the editor.
+    func useQR(_ payload: QRPayload) {
+        QRAction.perform(payload, store: store, stage: stage, on: screen)
     }
 
 
@@ -202,7 +230,8 @@ final class Editor {
             chosenSlot: chosenSlot,
             savedSlotLabel: savedSlotLabel,
             isNew: isNewShot,
-            isRecaptured: isRecaptured
+            isRecaptured: isRecaptured,
+            qr: qr
         )
         return EditorLayout.controlRowStyle(fitting: frames.controls.width, for: items)
     }

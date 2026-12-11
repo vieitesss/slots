@@ -68,6 +68,7 @@ struct ControlRow: View {
             action("Cancel", symbol: "xmark") { editor.cancelCrop() }
             action("Apply", symbol: "checkmark") { editor.applyCrop() }
         } else {
+            qrAction
             if editor.isRecaptured {
                 action(undoLabel, symbol: "arrow.uturn.backward") { editor.undo() }
             }
@@ -83,25 +84,50 @@ struct ControlRow: View {
         }
     }
 
+    /// One code is a button that says what it does; several are a menu that lists them all.
+    @ViewBuilder private var qrAction: some View {
+        if let title = EditorLayout.qrActionTitle(editor.qr) {
+            if editor.qr.count == 1, let payload = editor.qr.first {
+                action(title, symbol: payload.systemImage) { editor.useQR(payload) }
+            } else {
+                Menu {
+                    ForEach(editor.qr, id: \.decoded) { payload in
+                        Button(payload.decoded) { editor.useQR(payload) }
+                    }
+                } label: {
+                    actionLabel(title, symbol: "qrcode")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Open or copy a QR code in this Shot")
+                .accessibilityLabel("QR")
+            }
+        }
+    }
+
     private var undoLabel: String {
         style == .full ? "Undo Re-captured" : "Undo"
     }
 
     private func action(_ title: String, symbol: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                if style != .icons {
-                    Text(title)
-                }
+        Button(action: run) { actionLabel(title, symbol: symbol) }
+            .help(title)
+    }
+
+    /// The row's look, shared by its buttons and the menu that stands in for one.
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            if style != .icons {
+                Text(title)
             }
-            .padding(.horizontal, 8)
-            .frame(height: Self.itemHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.1))
-            )
         }
-        .help(title)
+        .padding(.horizontal, 8)
+        .frame(height: Self.itemHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.1))
+        )
     }
 }
