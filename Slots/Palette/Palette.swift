@@ -73,7 +73,7 @@ final class Palette {
     }
 
     func slotLabel(_ slotNumber: Int) -> String {
-        store.library.slots[slotNumber - 1].name ?? "Slot \(slotNumber)"
+        store.library.label(forSlot: slotNumber)
     }
 
     func shotCount(in slotNumber: Int) -> Int {

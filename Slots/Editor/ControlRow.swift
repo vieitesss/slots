@@ -60,7 +60,7 @@ struct ControlRow: View {
                 Capsule().fill(isChosen ? Color.accentColor : Color.primary.opacity(0.1))
             )
         }
-        .help("File into \(editor.slotLabel(slot))")
+        .slotNameHint(editor.slotLabel(slot), showsHint: style != .full)
     }
 
     @ViewBuilder private var right: some View {

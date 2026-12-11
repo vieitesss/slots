@@ -173,7 +173,7 @@ struct PreviewCard: View {
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.1)))
         }
-        .help("File into Slot \(slot)")
+        .slotNameHint(preview.slotLabel(slot))
     }
 
     private var cardFrame: CGRect {
