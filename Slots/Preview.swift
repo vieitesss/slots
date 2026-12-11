@@ -28,6 +28,7 @@ final class Preview {
     private(set) var shot: Shot.ID?
     private(set) var origin: PreviewOrigin?
     private(set) var image: CGImage?
+    private(set) var qr: [String] = []
     private(set) var progress = 1.0
     private(set) var isHovering = false
 
@@ -49,6 +50,7 @@ final class Preview {
     private let owner = Stage.Owner()
     private let hotkeys = PreviewHotkeys()
     private var timer: Timer?
+    private var reading: Task<Void, Never>?
     private var isCopying = false
     private var remaining = Preview.countdown
     private var lastTick = Date.now
@@ -111,7 +113,39 @@ final class Preview {
         }
         arrive()
         load(shot)
+        readQRCodes(in: shot)
         startTimer()
+    }
+
+    /// Reads the QR codes in the Shot's own image, not the thumbnail, off the main thread.
+    private func readQRCodes(in shot: Shot.ID) {
+        reading?.cancel()
+        qr = []
+        reading = Task {
+            let payloads: [String]
+            do {
+                let image = try await store.originalImage(for: shot)
+                payloads = await Task.detached(priority: .userInitiated) {
+                    QRReader.payloads(in: image)
+                }.value
+            } catch {
+                report(error, doing: "read the QR codes in the captured Shot")
+                return
+            }
+            guard !Task.isCancelled, self.shot == shot else { return }
+            qr = payloads
+        }
+    }
+
+    /// The QR code's link opens in the browser; its text goes to the pasteboard. Unlike Copy, it
+    /// leaves the Shot where it is and lets the countdown run.
+    func useQR(_ payload: String) {
+        if let url = QRReader.url(for: payload) {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        store.copyText(payload)
+        stage.showCopyNotice(CopyTarget.qr.notice(didCopy: true), on: origin?.screen)
     }
 
     private func load(_ shot: Shot.ID) {
@@ -406,6 +440,9 @@ final class Preview {
     private func reset() {
         flight += 1
         stopClock()
+        reading?.cancel()
+        reading = nil
+        qr = []
         isCopying = false
         shot = nil
         origin = nil

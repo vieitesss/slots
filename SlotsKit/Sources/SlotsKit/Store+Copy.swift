@@ -11,6 +11,11 @@ extension Store {
         clipboard.write(files: try await files(for: id, withBand: false))
     }
 
+    /// Plain text read off a Shot — a QR code's payload — to the pasteboard as it is.
+    public func copyText(_ text: String) {
+        clipboard.write(text: text)
+    }
+
     public func copyComment(_ id: Shot.ID) async throws {
         guard let shot = shots[id] else { throw RenderError.unknownShot(id) }
         guard shot.hasComment else { return }

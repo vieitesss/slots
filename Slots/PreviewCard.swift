@@ -109,6 +109,7 @@ struct PreviewCard: View {
                 slotButton(slot)
             }
             Spacer(minLength: 8)
+            qrButton
             actionButton("Comment", systemImage: "text.bubble", help: "Comment on this Shot") {
                 preview.openEditor(focusingComment: true)
             }
@@ -122,6 +123,37 @@ struct PreviewCard: View {
         .buttonStyle(.plain)
         .font(.system(size: 11, weight: .medium))
         .frame(height: Self.actionsHeight)
+    }
+
+    @ViewBuilder
+    private var qrButton: some View {
+        if preview.qr.count == 1, let payload = preview.qr.first {
+            if QRReader.url(for: payload) != nil {
+                actionButton("Open Link", systemImage: "link", help: "Open the link this Shot's QR code holds") {
+                    preview.useQR(payload)
+                }
+            } else {
+                actionButton("Copy QR", systemImage: "qrcode", help: "Copy the text this Shot's QR code holds") {
+                    preview.useQR(payload)
+                }
+            }
+        } else if preview.qr.count > 1 {
+            Menu {
+                ForEach(preview.qr, id: \.self) { payload in
+                    Button(payload) { preview.useQR(payload) }
+                }
+            } label: {
+                Image(systemName: "qrcode")
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("Open or copy a QR code in this Shot")
+            .accessibilityLabel("QR")
+        }
     }
 
     private func actionButton(
