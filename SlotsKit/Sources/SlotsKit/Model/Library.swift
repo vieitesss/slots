@@ -26,4 +26,10 @@ public struct Library: Codable, Equatable, Sendable {
     public var shotIDs: [Shot.ID] {
         slots.flatMap(\.shots) + (pendingShot.map { [$0] } ?? [])
     }
+
+    /// The name a Slot shows: its own, or "Slot N" until it is renamed.
+    public func label(forSlot number: Int) -> String {
+        guard slots.indices.contains(number - 1) else { return "Slot \(number)" }
+        return slots[number - 1].name ?? "Slot \(number)"
+    }
 }

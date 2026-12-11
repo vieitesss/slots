@@ -44,6 +44,10 @@ final class Preview {
 
     var currentSlot: Int { store.library.currentSlot }
 
+    func slotLabel(_ slot: Int) -> String {
+        store.library.label(forSlot: slot)
+    }
+
     private let store: Store
     private let stage: Stage
     private let owner = Stage.Owner()
