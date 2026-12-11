@@ -109,6 +109,7 @@ struct PreviewCard: View {
                 slotButton(slot)
             }
             Spacer(minLength: 8)
+            qrButton
             actionButton("Comment", systemImage: "text.bubble", help: "Comment on this Shot") {
                 preview.openEditor(focusingComment: true)
             }
@@ -124,19 +125,44 @@ struct PreviewCard: View {
         .frame(height: Self.actionsHeight)
     }
 
+    @ViewBuilder
+    private var qrButton: some View {
+        if preview.qr.count == 1, let payload = preview.qr.first {
+            actionButton(payload.title, systemImage: payload.systemImage, help: payload.help) {
+                preview.useQR(payload)
+            }
+        } else if preview.qr.count > 1 {
+            Menu {
+                ForEach(preview.qr, id: \.decoded) { payload in
+                    Button(payload.decoded) { preview.useQR(payload) }
+                }
+            } label: {
+                actionLabel("qrcode")
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Open or copy a QR code in this Shot")
+            .accessibilityLabel("QR")
+        }
+    }
+
     private func actionButton(
         _ title: String,
         systemImage: String,
         help: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
-        }
-        .help(help)
-        .accessibilityLabel(title)
+        Button(action: action) { actionLabel(systemImage) }
+            .help(help)
+            .accessibilityLabel(title)
+    }
+
+    /// The action row's look, shared by its buttons and the menu that stands in for one.
+    private func actionLabel(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .frame(width: 20, height: 20)
+            .contentShape(Rectangle())
     }
 
     private func slotButton(_ slot: Int) -> some View {

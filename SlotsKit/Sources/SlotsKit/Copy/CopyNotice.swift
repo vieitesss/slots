@@ -4,6 +4,7 @@ public enum CopyTarget: Equatable, Sendable {
     case marked(Int)
     case comment
     case slotComments
+    case qr
 
     public func notice(didCopy: Bool) -> CopyNotice {
         guard didCopy else { return CopyNotice(text: "Couldn't copy", didCopy: false) }
@@ -14,6 +15,7 @@ public enum CopyTarget: Equatable, Sendable {
         case .marked(let images): "\(images) images copied"
         case .comment: "Comment copied"
         case .slotComments: "Comments copied"
+        case .qr: "QR copied"
         }
         return CopyNotice(text: text, didCopy: true)
     }

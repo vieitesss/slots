@@ -122,6 +122,17 @@ struct CopyTests {
         #expect(pasteboard.types?.contains(.string) == false)
     }
 
+    @Test func copiedTextGoesToThePasteboardAsPlainText() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let pasteboard = Self.privatePasteboard()
+
+        let store = try Store(root: root, pasteboard: pasteboard)
+        store.copyText("Slots 2.0 ships today")
+
+        #expect(pasteboard.string(forType: .string) == "Slots 2.0 ships today")
+    }
+
     @Test func copyCommentGivesTheExactPlainTextAndNothingElse() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
