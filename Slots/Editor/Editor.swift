@@ -184,7 +184,7 @@ final class Editor {
     var currentSlot: Int { store.library.currentSlot }
 
     func slotLabel(_ slot: Int) -> String {
-        store.library.slots[slot - 1].name ?? "Slot \(slot)"
+        store.library.label(forSlot: slot)
     }
 
     var savedSlotLabel: String? {
