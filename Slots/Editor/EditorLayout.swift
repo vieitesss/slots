@@ -266,32 +266,9 @@ enum EditorLayout {
         .systemFont(ofSize: 11, weight: .medium)
     }
 
-    /// The width of a chip's label at the control row's font.
-    static func labelWidth(_ label: String) -> CGFloat {
-        ceil(textWidth(label, font: controlFont))
-    }
-
     static func chipWidth(_ label: String, isCurrent: Bool) -> CGFloat {
         let dot = isCurrent ? currentDotSize + 4 : 0
-        return labelWidth(label) + dot + itemPadding * 2
-    }
-
-    /// The chip's width while it shows its Slot's name: as much of the name as the row has room
-    /// for, so a hovered chip never widens the row past its sheet nor shrinks another button.
-    static func hoveredChipWidth(
-        _ slot: Int,
-        style: ControlRowStyle,
-        items: ControlRowItems,
-        fitting width: CGFloat
-    ) -> CGFloat {
-        let isCurrent = slot == items.currentSlot
-        let name = items.slotLabels.indices.contains(slot - 1) ? items.slotLabels[slot - 1] : "\(slot)"
-        return SlotChipLayout.hoveredWidth(
-            nameWidth: chipWidth(name, isCurrent: isCurrent),
-            numberWidth: chipWidth("\(slot)", isCurrent: isCurrent),
-            rowWidth: width,
-            rowFixedWidth: controlRowWidth(style, items: items)
-        )
+        return ceil(textWidth(label, font: controlFont) + dot + itemPadding * 2)
     }
 
     static func actionWidth(_ action: String, style: ControlRowStyle) -> CGFloat {

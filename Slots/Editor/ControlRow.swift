@@ -4,8 +4,6 @@ import SwiftUI
 struct ControlRow: View {
     let editor: Editor
 
-    @State private var hoveredSlot: Int?
-
     private static let spacing: CGFloat = 8
     private static let itemHeight: CGFloat = 22
 
@@ -39,7 +37,6 @@ struct ControlRow: View {
     private func slotChip(_ slot: Int) -> some View {
         let isCurrent = slot == editor.currentSlot
         let isChosen = slot == editor.chosenSlot
-        let isHovered = hoveredSlot == slot
         return Button { editor.pick(slot) } label: {
             HStack(spacing: 4) {
                 if isCurrent {
@@ -50,28 +47,20 @@ struct ControlRow: View {
                             height: EditorLayout.currentDotSize
                         )
                 }
-                Text(style == .full || isHovered ? editor.slotLabel(slot) : "\(slot)")
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if style == .full {
+                    Text(editor.slotLabel(slot)).lineLimit(1)
+                } else {
+                    Text("\(slot)")
+                }
             }
             .foregroundStyle(isChosen ? Color.white : Color.primary)
             .padding(.horizontal, 8)
             .frame(height: Self.itemHeight)
-            .frame(width: isHovered && style != .full ? editor.slotChipWidth(slot) : nil)
             .background(
                 Capsule().fill(isChosen ? Color.accentColor : Color.primary.opacity(0.1))
             )
         }
-        .onHover { hovering in hover(slot, hovering) }
-        .accessibilityLabel("File into \(editor.slotLabel(slot))")
-    }
-
-    private func hover(_ slot: Int, _ hovering: Bool) {
-        if hovering {
-            hoveredSlot = slot
-        } else if hoveredSlot == slot {
-            hoveredSlot = nil
-        }
+        .slotNameHint(editor.slotLabel(slot), showsHint: style != .full)
     }
 
     @ViewBuilder private var right: some View {

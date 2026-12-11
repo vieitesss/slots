@@ -196,11 +196,7 @@ final class Editor {
 
     var controlRowStyle: EditorLayout.ControlRowStyle {
         guard !isCropping else { return .full }
-        return EditorLayout.controlRowStyle(fitting: frames.controls.width, for: controlRowItems)
-    }
-
-    private var controlRowItems: EditorLayout.ControlRowItems {
-        EditorLayout.ControlRowItems(
+        let items = EditorLayout.ControlRowItems(
             slotLabels: (1...Library.slotCount).map(slotLabel),
             currentSlot: currentSlot,
             chosenSlot: chosenSlot,
@@ -208,17 +204,7 @@ final class Editor {
             isNew: isNewShot,
             isRecaptured: isRecaptured
         )
-    }
-
-    /// The width a Slot's chip takes while it shows its Slot's name: as much of the name as the
-    /// row has room for, so hovering never widens the row past the sheet nor shrinks a button.
-    func slotChipWidth(_ slot: Int) -> CGFloat {
-        EditorLayout.hoveredChipWidth(
-            slot,
-            style: controlRowStyle,
-            items: controlRowItems,
-            fitting: frames.controls.width
-        )
+        return EditorLayout.controlRowStyle(fitting: frames.controls.width, for: items)
     }
 
 

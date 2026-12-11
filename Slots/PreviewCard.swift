@@ -6,8 +6,6 @@ struct PreviewCard: View {
     let preview: Preview
     let screen: NSScreen
 
-    @State private var hoveredSlot: Int?
-
     static let size = CGSize(width: 320, height: 256)
     static let imageSize = CGSize(width: 300, height: 189)
     static let margin: CGFloat = 16
@@ -18,18 +16,6 @@ struct PreviewCard: View {
     private static let spacing: CGFloat = 8
     private static let countdownHeight: CGFloat = 3
     private static let actionsHeight: CGFloat = 28
-    private static let slotButtonSize: CGFloat = 20
-    private static let slotNamePadding: CGFloat = 6
-    private static let actionsSpacing: CGFloat = 6
-    private static let actionsSpacerMin: CGFloat = 8
-    /// The buttons after the Slots: Comment, Copy and Discard.
-    private static let actionButtonCount = 3
-    /// The actions row with every Slot still showing its number. The room one Slot's name may
-    /// grow into is the row's width less all of this plus that button's own width.
-    private static let actionsFixedWidth: CGFloat =
-        CGFloat(Library.slotCount + actionButtonCount) * slotButtonSize
-            + CGFloat(Library.slotCount + actionButtonCount - 1) * actionsSpacing
-            + actionsSpacerMin
     private static let drop: CGFloat = 40
     private static let discardScale: CGFloat = 0.8
     private static let iconCornerRadius: CGFloat = 7
@@ -118,11 +104,11 @@ struct PreviewCard: View {
     }
 
     private var actions: some View {
-        HStack(spacing: Self.actionsSpacing) {
+        HStack(spacing: 6) {
             ForEach(1...Library.slotCount, id: \.self) { slot in
                 slotButton(slot)
             }
-            Spacer(minLength: Self.actionsSpacerMin)
+            Spacer(minLength: 8)
             actionButton("Comment", systemImage: "text.bubble", help: "Comment on this Shot") {
                 preview.openEditor(focusingComment: true)
             }
@@ -155,40 +141,13 @@ struct PreviewCard: View {
 
     private func slotButton(_ slot: Int) -> some View {
         let isCurrent = slot == preview.currentSlot
-        let isHovered = hoveredSlot == slot
         return Button { preview.file(into: slot) } label: {
-            Text(isHovered ? preview.slotLabel(slot) : "\(slot)")
-                .lineLimit(1)
-                .truncationMode(.tail)
+            Text("\(slot)")
                 .foregroundStyle(isCurrent ? Color.white : Color.primary)
-                .padding(.horizontal, isHovered ? Self.slotNamePadding : 0)
-                .frame(
-                    width: isHovered ? hoveredSlotWidth(slot) : Self.slotButtonSize,
-                    height: Self.slotButtonSize
-                )
-                .background(Capsule().fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.1)))
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.1)))
         }
-        .onHover { hovering in hover(slot, hovering) }
-        .accessibilityLabel("File into \(preview.slotLabel(slot))")
-    }
-
-    private func hover(_ slot: Int, _ hovering: Bool) {
-        if hovering {
-            hoveredSlot = slot
-        } else if hoveredSlot == slot {
-            hoveredSlot = nil
-        }
-    }
-
-    /// The width a Slot button takes while it shows its name: as much of the name as the actions
-    /// row has room for, so hovering never widens the card nor clips a button beside it.
-    private func hoveredSlotWidth(_ slot: Int) -> CGFloat {
-        SlotChipLayout.hoveredWidth(
-            nameWidth: EditorLayout.labelWidth(preview.slotLabel(slot)) + Self.slotNamePadding * 2,
-            numberWidth: Self.slotButtonSize,
-            rowWidth: Self.imageSize.width,
-            rowFixedWidth: Self.actionsFixedWidth
-        )
+        .slotNameHint(preview.slotLabel(slot))
     }
 
     private var cardFrame: CGRect {
