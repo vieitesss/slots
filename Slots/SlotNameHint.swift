@@ -135,21 +135,20 @@ private struct SlotNameHintCallout: View {
 
 /// The borderless panel that draws one chip's name: it sits where the chip is on screen, outside
 /// the window the chip is drawn in, and takes nothing from that window.
+@MainActor
 private final class SlotHintPanel {
-    /// Where the chip is on screen, as its window last laid it out, in AppKit's screen space: the
-    /// origin is the bottom-left corner of the main display and y grows up.
-    private var chip: CGRect = .null
+    /// The view behind the chip, read for its rect when the name is shown: SwiftUI does not lay a
+    /// view out again when it moves without resizing, so a rect cached at layout time goes stale.
+    private weak var chip: ChipScreenRect.Reporter?
     private var panel: NSPanel?
     private var host: NSHostingView<AnyView>?
 
-    @MainActor
-    func anchor(_ rect: CGRect) {
-        chip = rect
+    func anchor(_ chip: ChipScreenRect.Reporter) {
+        self.chip = chip
     }
 
-    @MainActor
     func show(_ text: String, placement: SlotHintPlacement) {
-        guard !chip.isNull else { return }
+        guard let chip = chip?.screenRect else { return }
         let host = makeHost()
         host.rootView = AnyView(SlotNameHintCallout(text: text, placement: placement))
         let size = host.fittingSize
@@ -162,21 +161,17 @@ private final class SlotHintPanel {
         panel.orderFrontRegardless()
     }
 
-    @MainActor
     func hide() {
         panel?.orderOut(nil)
     }
 
-    /// The chip is gone, so the panel goes with it.
-    @MainActor
     func release() {
         panel?.close()
         panel = nil
         host = nil
-        chip = .null
+        chip = nil
     }
 
-    @MainActor
     private func makeHost() -> NSHostingView<AnyView> {
         if let host { return host }
         let panel = HintWindow(
@@ -187,7 +182,7 @@ private final class SlotHintPanel {
         )
         panel.animationBehavior = .none
         // A step above the stage, so a surface that reorders its panels never buries the name.
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        panel.level = NSWindow.Level(rawValue: Stage.level.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -204,52 +199,31 @@ private final class SlotHintPanel {
     }
 }
 
-/// A hint's panel: click-through, and never key or main, so it takes no click, no key and no focus
-/// from the surface the chip is drawn on.
 private final class HintWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
-/// Reports the screen rect of the view it is set behind, every time the window lays that view out,
-/// so the name's panel is placed against the chip wherever its screen put it.
+/// Sits behind the chip so the hint can ask it, when the hint shows, where the chip is on screen.
 private struct ChipScreenRect: NSViewRepresentable {
-    let report: (CGRect) -> Void
+    let adopt: (Reporter) -> Void
 
     func makeNSView(context: Context) -> Reporter {
         let view = Reporter()
-        view.report = report
+        adopt(view)
         return view
     }
 
-    func updateNSView(_ view: Reporter, context: Context) {
-        view.report = report
-        view.publish()
-    }
+    func updateNSView(_ view: Reporter, context: Context) {}
 
     final class Reporter: NSView {
-        var report: ((CGRect) -> Void)?
-        private var reported: CGRect = .null
-
-        override func layout() {
-            super.layout()
-            publish()
+        /// In AppKit's screen space: the origin is the bottom-left corner of the main display and
+        /// y grows up.
+        var screenRect: CGRect? {
+            guard let window else { return nil }
+            return window.convertToScreen(convert(bounds, to: nil))
         }
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            publish()
-        }
-
-        /// Nothing here takes a hit: the pointer keeps talking to the chip in front of it.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        func publish() {
-            guard let window else { return }
-            let rect = window.convertToScreen(convert(bounds, to: nil))
-            guard rect != reported else { return }
-            reported = rect
-            report?(rect)
-        }
     }
 }
