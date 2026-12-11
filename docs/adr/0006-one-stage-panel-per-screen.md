@@ -5,5 +5,6 @@ Capture, the **Preview**, the editor, and the palette are all drawn on one trans
 ## Consequences
 
 - The stage takes mouse clicks only over a visible surface. It toggles `ignoresMouseEvents` by hit region, so the rest of the screen stays clickable while a Preview or the editor is showing.
+- A Slot's name hint draws in its own click-through, never-key panel one level above the stage, so it can hang past the edge of the window holding the chip.
 - The stage becomes key without activating Slots, the way Spotlight does. When the editor or palette closes, keystrokes return to the app that was in front. Slots activates only for Settings and the welcome window.
 - The stage must not be ordered out between Shots, and its window animations stay off (`animationBehavior = .none`). Otherwise AppKit's fade hides the start of the next flight.
