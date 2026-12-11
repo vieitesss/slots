@@ -28,7 +28,7 @@ final class Preview {
     private(set) var shot: Shot.ID?
     private(set) var origin: PreviewOrigin?
     private(set) var image: CGImage?
-    private(set) var qr: [String] = []
+    private(set) var qr: [QRPayload] = []
     private(set) var progress = 1.0
     private(set) var isHovering = false
 
@@ -122,30 +122,23 @@ final class Preview {
         reading?.cancel()
         qr = []
         reading = Task {
-            let payloads: [String]
             do {
-                let image = try await store.originalImage(for: shot)
-                payloads = await Task.detached(priority: .userInitiated) {
-                    QRReader.payloads(in: image)
-                }.value
+                let payloads = try await store.qrPayloads(for: shot)
+                guard !Task.isCancelled, self.shot == shot else { return }
+                qr = payloads
             } catch {
+                // A read that was replaced or cancelled belongs to a Preview that is gone or has
+                // moved on, so its failure is not worth reporting.
+                guard !Task.isCancelled, self.shot == shot else { return }
                 report(error, doing: "read the QR codes in the captured Shot")
-                return
             }
-            guard !Task.isCancelled, self.shot == shot else { return }
-            qr = payloads
         }
     }
 
     /// The QR code's link opens in the browser; its text goes to the pasteboard. Unlike Copy, it
     /// leaves the Shot where it is and lets the countdown run.
-    func useQR(_ payload: String) {
-        if let url = QRReader.url(for: payload) {
-            NSWorkspace.shared.open(url)
-            return
-        }
-        store.copyText(payload)
-        stage.showCopyNotice(CopyTarget.qr.notice(didCopy: true), on: origin?.screen)
+    func useQR(_ payload: QRPayload) {
+        QRAction.perform(payload, store: store, stage: stage, on: origin?.screen)
     }
 
     private func load(_ shot: Shot.ID) {

@@ -10,7 +10,7 @@ struct QRReaderTests {
             [("hello slots", CGPoint(x: 100, y: 60))]
         ))
 
-        #expect(QRReader.payloads(in: image) == ["hello slots"])
+        #expect(QRReader.payloads(in: image) == [.text("hello slots")])
     }
 
     @Test func twoCodesInARowComeBackLeftToRight() throws {
@@ -20,7 +20,7 @@ struct QRReaderTests {
             [("left", CGPoint(x: 60, y: 350)), ("right", CGPoint(x: 420, y: 380))]
         ))
 
-        #expect(QRReader.payloads(in: image) == ["left", "right"])
+        #expect(QRReader.payloads(in: image) == [.text("left"), .text("right")])
     }
 
     @Test func codesComeBackTopToBottomBeforeLeftToRight() throws {
@@ -33,7 +33,7 @@ struct QRReaderTests {
             ]
         ))
 
-        #expect(QRReader.payloads(in: image) == ["left", "right", "below"])
+        #expect(QRReader.payloads(in: image) == [.text("left"), .text("right"), .text("below")])
     }
 
     @Test func twoCodesWithTheSamePayloadComeBackOnce() throws {
@@ -42,26 +42,12 @@ struct QRReaderTests {
             [("twice", CGPoint(x: 60, y: 380)), ("twice", CGPoint(x: 420, y: 350))]
         ))
 
-        #expect(QRReader.payloads(in: image) == ["twice"])
+        #expect(QRReader.payloads(in: image) == [.text("twice")])
     }
 
     @Test func anImageWithNoCodeHasNoPayload() throws {
         let image = try #require(QRFixtures.canvas(CGSize(width: 400, height: 300), []))
 
         #expect(QRReader.payloads(in: image) == [])
-    }
-
-    @Test(arguments: [
-        (payload: "https://example.com/a?b=1", isLink: true),
-        (payload: "http://example.com", isLink: true),
-        (payload: "HTTPS://example.com", isLink: true),
-        (payload: "example.com", isLink: false),
-        (payload: "hello slots", isLink: false),
-        (payload: "file:///tmp/shot.png", isLink: false),
-        (payload: "mailto:someone@example.com", isLink: false),
-    ])
-    func aLinkIsAURLWithAnHTTPFamilyScheme(payload: String, isLink: Bool) {
-        #expect((QRReader.url(for: payload) != nil) == isLink)
-        #expect(QRReader.url(for: payload)?.absoluteString == (isLink ? payload : nil))
     }
 }

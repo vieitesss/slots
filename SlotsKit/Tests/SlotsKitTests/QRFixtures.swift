@@ -2,6 +2,8 @@ import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// QR codes composed onto a white canvas, so Vision has the quiet zone it needs.
 enum QRFixtures {
@@ -24,5 +26,20 @@ enum QRFixtures {
                 .composited(over: canvas)
         }
         return context.createCGImage(canvas, from: canvas.extent)
+    }
+
+    /// The contents of `canvas` as a stored Shot's `original.png`.
+    static func png(_ image: CGImage) throws -> Data {
+        guard let data = CFDataCreateMutable(nil, 0),
+              let destination = CGImageDestinationCreateWithData(
+                  data,
+                  UTType.png.identifier as CFString,
+                  1,
+                  nil
+              )
+        else { throw FixtureError.badPNG }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw FixtureError.badPNG }
+        return data as Data
     }
 }

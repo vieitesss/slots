@@ -9,7 +9,7 @@ public enum QRReader {
     /// listed. Anything that is not a QR code is not read.
     ///
     /// Vision decodes on the calling thread, so call this off the main one.
-    public static func payloads(in image: CGImage) -> [String] {
+    public static func payloads(in image: CGImage) -> [QRPayload] {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         let handler = VNImageRequestHandler(cgImage: image)
@@ -21,16 +21,8 @@ public enum QRReader {
             return Code(payload: payload, box: observation.boundingBox)
         }
         var seen: Set<String> = []
-        return readingOrder(codes).compactMap { seen.insert($0.payload).inserted ? $0.payload : nil }
-    }
-
-    /// The `http` or `https` address `payload` holds, or nil when it is text rather than a link.
-    public static func url(for payload: String) -> URL? {
-        guard let url = URL(string: payload),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https"
-        else { return nil }
-        return url
+        let payloads = readingOrder(codes).compactMap { seen.insert($0.payload).inserted ? $0.payload : nil }
+        return payloads.map(QRPayload.init)
     }
 
     private struct Code {
