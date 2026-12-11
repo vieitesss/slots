@@ -2,6 +2,15 @@ import CoreGraphics
 import Foundation
 
 extension Store {
+    /// The Shot's original at its captured pixel size, for reading what is drawn in it.
+    public func originalImage(for id: Shot.ID) async throws -> CGImage {
+        guard let shot = shots[id] else { throw RenderError.unknownShot(id) }
+        return try await originalImage(
+            for: id,
+            maxPixelSize: Int(max(shot.pixelSize.width, shot.pixelSize.height).rounded())
+        )
+    }
+
     /// The Shot's original, downsampled so its longest side is `maxPixelSize`.
     ///
     /// It is not `flattened.png`: the Markup is not drawn into this image, so a mark stays editable

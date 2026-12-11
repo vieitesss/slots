@@ -31,6 +31,19 @@ struct OriginalImageTests {
         #expect(try bitmap(original).redCount == 0)
     }
 
+    @Test func theOriginalAtItsCapturedSizeIsNotDownsampled() async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+
+        let size = CGSize(width: 1200, height: 800)
+        let id = try writeShot(in: root, pixelSize: size, scale: 2, original: try whitePNG(size))
+        let store = try Store(root: root)
+
+        let original = try await store.originalImage(for: id)
+        #expect(original.width == 1200)
+        #expect(original.height == 800)
+    }
+
     @Test func theOriginalIsDownsampledToTheLongestSideAskedFor() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
