@@ -13,3 +13,7 @@ Single-context. Read `GLOSSARY.md` for the domain language, and the ADRs in `doc
 ## Triage labels
 
 See `docs/agents/triage-labels.md` for the label vocabulary.
+
+## Branches
+
+Update a branch by merging `main` into it. Never rebase or force-push.
