@@ -63,14 +63,14 @@ final class PaletteKeyRulesTests: XCTestCase {
     }
 
     func testSpaceSelectsTheFocusedShotAndNeedsOne() {
-        XCTAssertEqual(action(.toggleSelect, browsing), .toggleSelect)
-        XCTAssertEqual(action(.toggleSelect, empty), .none)
+        XCTAssertEqual(action(.toggleSelection, browsing), .toggleSelection)
+        XCTAssertEqual(action(.toggleSelection, empty), .none)
     }
 
     func testSpaceIsTextFieldWhileTypingOrRenaming() {
-        XCTAssertEqual(action(.toggleSelect, typing), .none)
-        XCTAssertEqual(action(.toggleSelect, renaming), .none)
-        XCTAssertEqual(action(.toggleSelect, clearing), .none)
+        XCTAssertEqual(action(.toggleSelection, typing), .none)
+        XCTAssertEqual(action(.toggleSelection, renaming), .none)
+        XCTAssertEqual(action(.toggleSelection, clearing), .none)
     }
 
     func testEscapeClearsTheSelectionBeforeItCloses() {
@@ -109,7 +109,7 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.escape, renaming), .cancelRename)
         for key in [
             PaletteKey.slot(1), .previous, .next, .delete, .keyHints, .undo, .rename, .copy,
-            .tab, .leaveComment, .toggleSelect,
+            .tab, .leaveComment, .toggleSelection,
         ] {
             XCTAssertEqual(action(key, renaming), .none, "\(key) belongs to the field")
         }
@@ -121,7 +121,7 @@ final class PaletteKeyRulesTests: XCTestCase {
         XCTAssertEqual(action(.escape, clearing), .cancelClearSlot)
         for key in [
             PaletteKey.slot(2), .previous, .next, .delete, .keyHints, .undo, .rename, .copy,
-            .copySlot, .tab, .toggleSelect,
+            .copySlot, .tab, .toggleSelection,
         ] {
             XCTAssertEqual(action(key, clearing), .none, "\(key) waits for the confirmation")
         }
@@ -142,7 +142,7 @@ final class PaletteKeyRulesTests: XCTestCase {
     }
 
     func testTheSingleKeyShortcutsAreTheFieldsWhileTyping() {
-        for key in [PaletteKey.slot(1), .slot(5), .previous, .next, .keyHints, .toggleSelect] {
+        for key in [PaletteKey.slot(1), .slot(5), .previous, .next, .keyHints, .toggleSelection] {
             XCTAssertEqual(action(key, typing), .none, "\(key) belongs to the field")
         }
     }

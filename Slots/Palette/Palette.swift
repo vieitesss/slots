@@ -234,7 +234,7 @@ final class Palette {
         switch PaletteKeyRules.action(for: key, in: keyState) {
         case .viewSlot(let slot): viewSlot(slot)
         case .focus(let step): self.step(step)
-        case .toggleSelect: toggleSelection()
+        case .toggleSelection: toggleSelection()
         case .clearSelection: clearSelection()
         case .reorderShot(let step): reorderFocused(by: step)
         case .deleteShot: deleteFocusedShot()
@@ -289,7 +289,7 @@ final class Palette {
             guard !command else { return nil }
             switch event.charactersIgnoringModifiers {
             case "?": return .keyHints
-            case " ": return .toggleSelect
+            case " ": return .toggleSelection
             case let characters?: return Int(characters).map(PaletteKey.slot)
             case nil: return nil
             }

@@ -11,7 +11,7 @@ public enum PaletteKey: Equatable, Sendable {
     /// `↓`.
     case next
     /// `Space`.
-    case toggleSelect
+    case toggleSelection
     /// `⌘↑` and `⌘↓`: -1 is towards the start of the Slot, +1 towards the end.
     case reorder(Int)
     /// `⌫`.
@@ -42,7 +42,7 @@ public enum PaletteAction: Equatable, Sendable {
     case viewSlot(Int)
     /// Moves the focus towards the start or the end of the Slot, and stops at the ends.
     case focus(Int)
-    case toggleSelect
+    case toggleSelection
     /// `Esc` with selected Shots: the selection goes, and the panel stays.
     case clearSelection
     /// Moves the focused Shot `step` places within its Slot, and stops at the ends.
@@ -130,8 +130,8 @@ public enum PaletteKeyRules {
             return state.hasShot ? .focus(-1) : .none
         case .next:
             return state.hasShot ? .focus(1) : .none
-        case .toggleSelect:
-            return state.hasShot ? .toggleSelect : .none
+        case .toggleSelection:
+            return state.hasShot ? .toggleSelection : .none
         case .reorder(let step):
             return state.hasShot ? .reorderShot(step) : .none
         case .delete:
