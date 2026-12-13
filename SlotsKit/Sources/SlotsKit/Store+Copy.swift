@@ -28,8 +28,9 @@ extension Store {
         clipboard.write(files: files)
     }
 
-    /// A marked Copy is Copy Slot narrowed to the marks: the bands count the marks (`1/3`…), the
-    /// file names keep each Shot's place in the Slot, and a single mark copies exactly like Copy.
+    /// A selected Copy is Copy Slot narrowed to the selection: the bands count the selected
+    /// Shots (`1/3`…), the file names keep each Shot's place in the Slot, and a single selected
+    /// Shot copies exactly like Copy.
     public func copyShots(_ ids: [Shot.ID], ofSlot slotNumber: Int) async throws {
         let files = try await files(forSlot: slotNumber, keeping: Set(ids))
         guard !files.isEmpty else { return }

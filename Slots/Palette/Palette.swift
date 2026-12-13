@@ -17,8 +17,8 @@ final class Palette {
 
     private(set) var isOpen = false
     private(set) var screen: NSScreen?
-    private(set) var selected: Shot.ID?
-    private(set) var marked: Set<Shot.ID> = []
+    private(set) var focused: Shot.ID?
+    private(set) var selected: Set<Shot.ID> = []
     private(set) var thumbnails: [Shot.ID: CGImage] = [:]
     private(set) var qr: [Shot.ID: [QRPayload]] = [:]
     private(set) var image: CGImage?
@@ -91,25 +91,25 @@ final class Palette {
         return "Clear \(count) Shot\(count == 1 ? "" : "s") from '\(slotLabel(slot))'?"
     }
 
-    var selectedShot: Shot.ID? {
+    var focusedShot: Shot.ID? {
         let shots = shots
-        guard let selected, shots.contains(selected) else { return shots.first }
-        return selected
+        guard let focused, shots.contains(focused) else { return shots.first }
+        return focused
     }
 
-    var selectedIndex: Int {
+    var focusedIndex: Int {
         let shots = shots
-        guard let id = selectedShot, let index = shots.firstIndex(of: id) else { return 0 }
+        guard let id = focusedShot, let index = shots.firstIndex(of: id) else { return 0 }
         return index
     }
 
-    var markedShots: [Shot.ID] { shots.filter(marked.contains) }
+    var selectedShots: [Shot.ID] { shots.filter(selected.contains) }
 
-    var markedCount: Int { markedShots.count }
+    var selectedCount: Int { selectedShots.count }
 
     var captureBinding: String { hotkeys.settings.capture.display }
 
-    var hasShot: Bool { selectedShot != nil }
+    var hasShot: Bool { focusedShot != nil }
 
     var panelFrame: CGRect {
         guard let screen else { return .zero }
@@ -139,7 +139,7 @@ final class Palette {
             isRenaming: isRenaming,
             isConfirmingClear: isConfirmingClear,
             hasShot: hasShot,
-            hasMarks: !markedShots.isEmpty,
+            hasSelection: !selectedShots.isEmpty,
             canCopySlot: store.canCopySlot(currentSlot),
             canUndoDelete: deletedForUndo != nil
         )
@@ -159,7 +159,7 @@ final class Palette {
         guard !isOpen, let screen = screen ?? NSScreen.main else { return }
         isOpen = true
         self.screen = screen
-        selected = nil
+        focused = nil
         hovered = nil
         isCommentFocused = false
         isShowingKeyHints = false
@@ -217,8 +217,8 @@ final class Palette {
         stopMonitors()
         endDrag()
         takesMouse = false
-        selected = nil
-        marked = []
+        focused = nil
+        selected = []
         hovered = nil
         thumbnails = [:]
         qr = [:]
@@ -233,11 +233,11 @@ final class Palette {
         guard let key = Self.paletteKey(for: event) else { return false }
         switch PaletteKeyRules.action(for: key, in: keyState) {
         case .viewSlot(let slot): viewSlot(slot)
-        case .select(let step): self.step(step)
-        case .toggleMark: toggleSelectedMark()
-        case .clearMarks: clearMarks()
-        case .reorderShot(let step): reorderSelected(by: step)
-        case .deleteShot: deleteSelectedShot()
+        case .focus(let step): self.step(step)
+        case .toggleSelect: toggleSelection()
+        case .clearSelection: clearSelection()
+        case .reorderShot(let step): reorderFocused(by: step)
+        case .deleteShot: deleteFocusedShot()
         case .undoDelete: undoDelete()
         case .startRename: renameViewedSlot()
         case .saveRename: commitRename()
@@ -289,7 +289,7 @@ final class Palette {
             guard !command else { return nil }
             switch event.charactersIgnoringModifiers {
             case "?": return .keyHints
-            case " ": return .toggleMark
+            case " ": return .toggleSelect
             case let characters?: return Int(characters).map(PaletteKey.slot)
             case nil: return nil
             }
@@ -299,73 +299,73 @@ final class Palette {
     func viewSlot(_ slotNumber: Int) {
         guard (1...Library.slotCount).contains(slotNumber), slotNumber != currentSlot else { return }
         leaveComment()
-        marked = []
+        selected = []
         hovered = nil
         scrolling = PaletteScrolling()
         Task {
             await store.viewSlot(slotNumber)
-            selected = nil
+            focused = nil
             loadComment()
             loadImages()
             loadQRCodes()
         }
     }
 
-    func selectCard(at distance: Int) {
-        select(at: selectedIndex + distance)
+    func focusCard(at distance: Int) {
+        focus(at: focusedIndex + distance)
     }
 
-    func toggleSelectedMark() {
-        guard let id = selectedShot else { return }
-        toggleMark(id)
+    func toggleSelection() {
+        guard let id = focusedShot else { return }
+        toggleSelection(id)
     }
 
-    func toggleMark(at distance: Int) {
+    func toggleSelection(at distance: Int) {
         let shots = shots
-        let index = selectedIndex + distance
+        let index = focusedIndex + distance
         guard shots.indices.contains(index) else { return }
-        toggleMark(shots[index])
+        toggleSelection(shots[index])
     }
 
-    func clearMarks() {
-        marked = []
+    func clearSelection() {
+        selected = []
     }
 
-    private func toggleMark(_ id: Shot.ID) {
-        if marked.contains(id) {
-            marked.remove(id)
+    private func toggleSelection(_ id: Shot.ID) {
+        if selected.contains(id) {
+            selected.remove(id)
         } else {
-            marked.insert(id)
+            selected.insert(id)
         }
     }
 
     private func step(_ delta: Int) {
-        select(at: selectedIndex + delta)
+        focus(at: focusedIndex + delta)
     }
 
-    private func select(at index: Int) {
+    private func focus(at index: Int) {
         let shots = shots
         guard shots.indices.contains(index) else { return }
         leaveComment()
-        selected = shots[index]
+        focused = shots[index]
         hovered = nil
         loadComment()
         loadImages()
     }
 
-    private func reorderSelected(by step: Int) {
-        guard let id = selectedShot else { return }
-        selected = id
+    private func reorderFocused(by step: Int) {
+        guard let id = focusedShot else { return }
+        focused = id
         Task { await store.reorderShot(id, by: step) }
     }
 
-    private func deleteSelectedShot() {
-        guard let id = selectedShot else { return }
+    private func deleteFocusedShot() {
+        guard let id = focusedShot else { return }
         deleteShot(id)
     }
 
     func deleteShot(_ id: Shot.ID) {
-        let wasSelected = selectedShot == id
+        let wasFocused = focusedShot == id
         let index = shots.firstIndex(of: id) ?? 0
         writeComment()
         do {
@@ -375,9 +375,9 @@ final class Palette {
             return
         }
         startDeleteUndo(for: id)
-        marked.remove(id)
-        guard wasSelected else { return }
-        selected = shots.indices.contains(index) ? shots[index] : shots.last
+        selected.remove(id)
+        guard wasFocused else { return }
+        focused = shots.indices.contains(index) ? shots[index] : shots.last
         hovered = nil
         loadComment()
         loadImages()
@@ -392,7 +392,7 @@ final class Palette {
             report(error, doing: "bring back Shot \(id.uuidString)")
             return
         }
-        selected = id
+        focused = id
         hovered = nil
         loadComment()
         loadImages()
@@ -471,8 +471,8 @@ final class Palette {
             return
         }
         guard slot == currentSlot else { return }
-        selected = nil
-        marked = []
+        focused = nil
+        selected = []
         hovered = nil
         loadComment()
         loadImages()
@@ -483,7 +483,7 @@ final class Palette {
     }
 
     func editShot() {
-        guard let id = selectedShot, let screen else { return }
+        guard let id = focusedShot, let screen else { return }
         writeComment()
         let local = PaletteLayout.largeImageFrame(showingBanner: hasHotkeyConflict)
         let card = local.offsetBy(dx: panelFrame.minX, dy: panelFrame.minY)
@@ -495,14 +495,14 @@ final class Palette {
     }
 
     func copyShot() {
-        let ids = markedShots
+        let ids = selectedShots
         guard ids.count > 1 else {
-            guard let id = ids.first ?? selectedShot else { return }
+            guard let id = ids.first ?? focusedShot else { return }
             copy(id)
             return
         }
         let slot = currentSlot
-        performCopy(.marked(ids.count), doing: "copy \(ids.count) marked Shots") {
+        performCopy(.selected(ids.count), doing: "copy \(ids.count) selected Shots") {
             try await self.store.copyShots(ids, ofSlot: slot)
         }
     }
@@ -553,7 +553,7 @@ final class Palette {
     func moveShot(_ id: Shot.ID, to slot: Int) {
         guard slot != slotHolding(id) else { return }
         writeComment()
-        marked.remove(id)
+        selected.remove(id)
         Task { await store.moveShot(id, to: slot) }
     }
 
@@ -661,7 +661,7 @@ final class Palette {
         return PaletteLayout.dropSpot(
             at: point,
             stack: stack,
-            selected: selectedIndex,
+            focused: focusedIndex,
             count: shots.count,
             draggedSlot: slot,
             showingBanner: hasHotkeyConflict
@@ -721,7 +721,7 @@ final class Palette {
 
     private func reorderShot(_ id: Shot.ID, to index: Int) {
         guard let from = shots.firstIndex(of: id) else { return }
-        select(at: from)
+        focus(at: from)
         Task { await store.reorderShot(id, to: index) }
     }
 
@@ -767,7 +767,7 @@ final class Palette {
 
     private func loadComment() {
         writeComment()
-        commentShot = selectedShot
+        commentShot = focusedShot
         comment = commentShot.flatMap { store.shots[$0]?.comment } ?? ""
     }
 
@@ -801,7 +801,7 @@ final class Palette {
 
     private func hoverDistance(at stagePoint: CGPoint) -> Int? {
         let point = CGPoint(x: stagePoint.x - panelFrame.minX, y: stagePoint.y - panelFrame.minY)
-        let index = selectedIndex
+        let index = focusedIndex
         return stack.distance(at: point, above: index, below: shots.count - index - 1)
     }
 
@@ -857,7 +857,7 @@ final class Palette {
         guard PaletteLayout.stackFrame(showingBanner: hasHotkeyConflict).contains(local) else {
             return false
         }
-        let steps = scrolling.selectionSteps(
+        let steps = scrolling.focusSteps(
             deltaY: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas
         )
@@ -887,8 +887,8 @@ final class Palette {
 
     private func loadImages() {
         let shots = shots
-        let index = selectedIndex
-        let visible = stack.cards(selected: index, count: shots.count).map { shots[$0.index] }
+        let index = focusedIndex
+        let visible = stack.cards(focused: index, count: shots.count).map { shots[$0.index] }
         for id in visible where thumbnails[id] == nil {
             Task {
                 do {
@@ -904,7 +904,7 @@ final class Palette {
         loadGeneration += 1
         let generation = loadGeneration
         image = nil
-        guard let id = selectedShot else { return }
+        guard let id = focusedShot else { return }
         Task {
             do {
                 let large = try await store.thumbnail(for: id, maxPixelSize: Self.largePixels)

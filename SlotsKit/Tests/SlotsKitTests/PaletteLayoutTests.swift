@@ -53,7 +53,7 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(stack.size(at: -3), stack.size(at: 3))
     }
 
-    func testTheSelectionIsCentredAndTheStackIsFlat() {
+    func testTheFocusIsCentredAndTheStackIsFlat() {
         XCTAssertEqual(stack.frame(at: 0), CGRect(x: 28, y: 198, width: 172, height: 112))
         XCTAssertEqual(stack.frame(at: 0).midX, centre.x)
         XCTAssertEqual(stack.frame(at: 0).midY, centre.y)
@@ -101,28 +101,28 @@ final class PaletteLayoutTests: XCTestCase {
     }
 
     func testTheStackDrawsEachVisibleShotOnceByItsDistance() {
-        let cards = stack.cards(selected: 4, count: 9)
+        let cards = stack.cards(focused: 4, count: 9)
         XCTAssertEqual(cards.map(\.index), [1, 7, 2, 6, 3, 5, 4])
         XCTAssertEqual(cards.map(\.distance), [-3, 3, -2, 2, -1, 1, 0])
         XCTAssertEqual(Set(cards.map(\.index)).count, cards.count)
     }
 
     func testTheCardsStopAtTheEndsOfTheSlot() {
-        XCTAssertEqual(stack.cards(selected: 0, count: 2).map(\.index), [1, 0])
-        XCTAssertEqual(stack.cards(selected: 0, count: 1).map(\.index), [0])
-        XCTAssertTrue(stack.cards(selected: 0, count: 0).isEmpty)
+        XCTAssertEqual(stack.cards(focused: 0, count: 2).map(\.index), [1, 0])
+        XCTAssertEqual(stack.cards(focused: 0, count: 1).map(\.index), [0])
+        XCTAssertTrue(stack.cards(focused: 0, count: 0).isEmpty)
     }
 
     func testABroughtForwardCardIsStillOneCardAndComesLast() {
-        let cards = stack.cards(selected: 5, count: 9, hovered: 2)
+        let cards = stack.cards(focused: 5, count: 9, hovered: 2)
         XCTAssertEqual(cards.map(\.index), [2, 3, 4, 5, 6, 8, 7])
         XCTAssertEqual(cards.last?.distance, 2)
     }
 
     func testAHoverTheStackNoLongerDrawsIsNoHover() {
-        XCTAssertEqual(stack.cards(selected: 0, count: 2, hovered: 2).map(\.index), [1, 0])
-        XCTAssertEqual(stack.cards(selected: 1, count: 3, hovered: -2).map(\.index), [0, 2, 1])
-        XCTAssertTrue(stack.cards(selected: 0, count: 0, hovered: 2).isEmpty)
+        XCTAssertEqual(stack.cards(focused: 0, count: 2, hovered: 2).map(\.index), [1, 0])
+        XCTAssertEqual(stack.cards(focused: 1, count: 3, hovered: -2).map(\.index), [0, 2, 1])
+        XCTAssertTrue(stack.cards(focused: 0, count: 0, hovered: 2).isEmpty)
     }
 
     func testAClickOnTheMenuBarIconIsLeftToToggleThePalette() {
@@ -181,31 +181,31 @@ final class PaletteLayoutTests: XCTestCase {
 
     func testATrackpadStepIsTwentyFourPoints() {
         var scrolling = PaletteScrolling()
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 12, precise: true), 0)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 12, precise: true), -1)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 48, precise: true), -2)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 12, precise: true), 0)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 12, precise: true), -1)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 48, precise: true), -2)
     }
 
     func testAWheelNotchIsOneStepHoweverCoarse() {
         var scrolling = PaletteScrolling()
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 1, precise: false), -1)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: -3, precise: false), 1)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 0, precise: false), 0)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 0, precise: true), 0)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 1, precise: false), -1)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: -3, precise: false), 1)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 0, precise: false), 0)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 0, precise: true), 0)
     }
 
     func testLeftoverTravelIsSpentOnTheNextScroll() {
         var scrolling = PaletteScrolling()
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 30, precise: true), -1)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 30, precise: true), -1)
         XCTAssertEqual(scrolling.travelled, 6, accuracy: 0.001)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 18, precise: true), -1)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 18, precise: true), -1)
         XCTAssertEqual(scrolling.travelled, 0, accuracy: 0.001)
     }
 
     func testTurningAroundDropsTheTravelSoFar() {
         var scrolling = PaletteScrolling()
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: 20, precise: true), 0)
-        XCTAssertEqual(scrolling.selectionSteps(deltaY: -5, precise: true), 0)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: 20, precise: true), 0)
+        XCTAssertEqual(scrolling.focusSteps(deltaY: -5, precise: true), 0)
         XCTAssertEqual(scrolling.travelled, -5, accuracy: 0.001)
     }
 
@@ -261,23 +261,23 @@ final class PaletteLayoutTests: XCTestCase {
         XCTAssertEqual(PaletteLayout.footerFrame(showingBanner: true).maxY, panel.height - 16)
     }
 
-    func testADropOnTheSelectedCardLandsWhereTheSelectionIs() {
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y), selected: 2, count: 5), 2)
+    func testADropOnTheFocusedCardLandsWhereTheFocusIs() {
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y), focused: 2, count: 5), 2)
     }
 
     func testADropOneCardAwayLandsOneShotAway() {
         let step = stack.frame(at: 1).midY - stack.frame(at: 0).midY
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + step), selected: 2, count: 5), 3)
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y - step), selected: 2, count: 5), 1)
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + step), focused: 2, count: 5), 3)
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y - step), focused: 2, count: 5), 1)
     }
 
     func testADropPastTheEndOfTheColumnReachesTheLastShot() {
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + 5_000), selected: 0, count: 5), 4)
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y - 5_000), selected: 4, count: 5), 0)
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + 5_000), focused: 0, count: 5), 4)
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y - 5_000), focused: 4, count: 5), 0)
     }
 
     func testADropCannotLeaveTheSlot() {
-        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + 400), selected: 0, count: 1), 0)
+        XCTAssertEqual(stack.dropIndex(at: CGPoint(x: centre.x, y: centre.y + 400), focused: 0, count: 1), 0)
     }
 
     func testADropOverAChipMeansThatSlot() {
@@ -286,7 +286,7 @@ final class PaletteLayoutTests: XCTestCase {
             PaletteLayout.dropSpot(
                 at: CGPoint(x: chip.midX, y: chip.midY),
                 stack: stack,
-                selected: 1,
+                focused: 1,
                 count: 3,
                 draggedSlot: 1
             ),
@@ -300,7 +300,7 @@ final class PaletteLayoutTests: XCTestCase {
             PaletteLayout.dropSpot(
                 at: CGPoint(x: chip.midX, y: chip.midY),
                 stack: stack,
-                selected: 1,
+                focused: 1,
                 count: 3,
                 draggedSlot: 4
             )
@@ -312,7 +312,7 @@ final class PaletteLayoutTests: XCTestCase {
             PaletteLayout.dropSpot(
                 at: CGPoint(x: centre.x, y: centre.y),
                 stack: stack,
-                selected: 1,
+                focused: 1,
                 count: 3,
                 draggedSlot: 1
             ),
@@ -326,7 +326,7 @@ final class PaletteLayoutTests: XCTestCase {
             y: PaletteLayout.chipsFrame().maxY + 2
         )
         XCTAssertNil(
-            PaletteLayout.dropSpot(at: point, stack: stack, selected: 0, count: 1, draggedSlot: 1)
+            PaletteLayout.dropSpot(at: point, stack: stack, focused: 0, count: 1, draggedSlot: 1)
         )
     }
 
