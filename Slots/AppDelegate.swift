@@ -187,13 +187,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
 
         if !Permissions.shared.screenRecording {
-            let allow = NSMenuItem(
-                title: "Allow Screen Recording…",
-                action: #selector(allowScreenRecording(_:)),
+            let grant = NSMenuItem(
+                title: "Grant Screen Recording…",
+                action: #selector(grantScreenRecording(_:)),
                 keyEquivalent: ""
             )
-            allow.target = self
-            menu.addItem(allow)
+            grant.target = self
+            menu.addItem(grant)
             menu.addItem(.separator())
         }
 
@@ -236,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureSession?.start()
     }
 
-    @objc private func allowScreenRecording(_ sender: Any?) {
+    @objc private func grantScreenRecording(_ sender: Any?) {
         GrantFlow.start(.screenRecording)
     }
 

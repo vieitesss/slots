@@ -29,7 +29,7 @@ struct MissingScreenRecordingPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Button("Not now") { session.dismissMissingScreenRecording() }
-                Button("Allow…") { session.allowScreenRecording() }
+                Button("Grant…") { session.grantScreenRecording() }
                     .fontWeight(.semibold)
             }
             .buttonStyle(.plain)

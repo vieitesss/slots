@@ -139,7 +139,7 @@ final class CaptureSession {
         finishRecapture(nil)
     }
 
-    func allowScreenRecording() {
+    func grantScreenRecording() {
         dismissMissingScreenRecording()
         GrantFlow.start(.screenRecording)
     }
@@ -149,7 +149,7 @@ final class CaptureSession {
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case Key.returnKey, Key.enter:
-            allowScreenRecording()
+            grantScreenRecording()
             return true
         case Key.escape:
             dismissMissingScreenRecording()
