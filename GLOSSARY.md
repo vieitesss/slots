@@ -12,6 +12,10 @@ _Avoid_: Screenshot (in the model), capture, image
 Shapes, arrows, text, and freehand strokes drawn on top of a **Shot**'s image. Each piece stays editable on its own; the image underneath is never changed.
 _Avoid_: Annotation, drawing
 
+**Mark**:
+One piece of **Markup** in the **Editor**: a shape, arrow, text or stroke.
+_Avoid_: Annotation, item
+
 **Comment**:
 Free text attached to a **Shot**, kept separate from its pixels.
 _Avoid_: Note, caption, annotation
@@ -43,6 +47,10 @@ _Avoid_: Global shortcut, keybinding
 **Palette**:
 The panel the **Menu bar icon** or the Open palette **Hotkey** opens. It shows the **Slot chips**, the **Current Slot**'s stack of **Shots**, a large view and the **Comment** field.
 _Avoid_: Slot browser, library window, picker, tray
+
+**Select**:
+Pick **Shots** in the **Palette** to **Copy** together.
+_Avoid_: Mark, check, pick
 
 **Editor**:
 The sheet where a **Shot** gets **Markup**, a crop and its **Comment**.
@@ -92,6 +100,10 @@ _Avoid_: Empty, reset Slot
 
 **QR content**:
 The decoded content of a QR code in a **Shot**: a link (http or https only) or text.
+
+**Grant**:
+Give Slots a macOS permission, such as Screen Recording.
+_Avoid_: Allow, enable
 
 **Grant flow**:
 The bar beside System Settings that asks the user to drag Slots into a permission list.
