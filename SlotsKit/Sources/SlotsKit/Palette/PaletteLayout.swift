@@ -225,7 +225,7 @@ public enum PaletteLayout {
     public static func dropSpot(
         at point: CGPoint,
         stack: PaletteStack,
-        selected: Int,
+        focused: Int,
         count: Int,
         draggedSlot: Int,
         showingBanner banner: Bool = false
@@ -234,7 +234,7 @@ public enum PaletteLayout {
             return slot == draggedSlot ? nil : .chip(slot)
         }
         guard stackFrame(showingBanner: banner).contains(point) else { return nil }
-        return .stack(stack.dropIndex(at: point, selected: selected, count: count))
+        return .stack(stack.dropIndex(at: point, focused: focused, count: count))
     }
 }
 
@@ -248,7 +248,7 @@ public enum PaletteDropSpot: Equatable, Sendable {
     case stack(Int)
 }
 
-/// The flat narrowing stack the viewed Slot's Shots make: the selected Shot centred at full
+/// The flat narrowing stack the viewed Slot's Shots make: the focused Shot centred at full
 /// size, and each step away smaller and showing only its outer half.
 ///
 /// Every card is centred on the column's spine, so the stack narrows without tilting. The
@@ -271,7 +271,7 @@ public struct PaletteStack: Equatable, Sendable {
         return CGSize(width: card.width * scale, height: card.height * scale)
     }
 
-    /// Where a card `distance` steps away rests: negative above the selection, positive below.
+    /// Where a card `distance` steps away rests: negative above the focus, positive below.
     ///
     /// Each step clears half of the card before it, so a card shows only the half of itself that
     /// reaches past the one in front.
@@ -294,8 +294,8 @@ public struct PaletteStack: Equatable, Sendable {
     /// the front one is on top. `above` and `below` are the Shots that exist on each side.
     ///
     /// `hovered` is the card the pointer brings forward: it is drawn last, at full size, and the
-    /// rest are layered by their distance from it rather than from the selection, so the cards
-    /// between it and the selection fall behind it. A distance the
+    /// rest are layered by their distance from it rather than from the focus, so the cards
+    /// between it and the focus fall behind it. A distance the
     /// stack has no card at is no hover: the pointer can outlive the Shot it was over, and one
     /// Shot is one card, so only the distances the Shots on each side fill are drawn.
     public func drawOrder(above: Int, below: Int, hovered: Int? = nil) -> [Int] {
@@ -313,7 +313,7 @@ public struct PaletteStack: Equatable, Sendable {
     }
 
     /// One card the stack draws: the Shot's place in the Slot, and how far it sits from the
-    /// selection, negative above and positive below.
+    /// focus, negative above and positive below.
     public struct Card: Equatable, Sendable {
         public var index: Int
         public var distance: Int
@@ -324,19 +324,19 @@ public struct PaletteStack: Equatable, Sendable {
         }
     }
 
-    /// The cards the stack draws at a selection, farthest first, as the Shot each one is and how
-    /// far it sits from the selection: `count` Shots with `selected` chosen.
+    /// The cards the stack draws at a focus, farthest first, as the Shot each one is and how
+    /// far it sits from the focus: `count` Shots with `focused` chosen.
     ///
     /// Each Shot is a card once, and a card is its Shot rather than a place in the stack, so a
-    /// card keeps its identity while the selection moves and can be animated to its new place.
+    /// card keeps its identity while the focus moves and can be animated to its new place.
     /// Every card's `index` is a Shot of the Slot: `0..<count`.
-    public func cards(selected: Int, count: Int, hovered: Int? = nil) -> [Card] {
+    public func cards(focused: Int, count: Int, hovered: Int? = nil) -> [Card] {
         guard count > 0 else { return [] }
-        return drawOrder(above: selected, below: count - selected - 1, hovered: hovered)
-            .map { Card(index: selected + $0, distance: $0) }
+        return drawOrder(above: focused, below: count - focused - 1, hovered: hovered)
+            .map { Card(index: focused + $0, distance: $0) }
     }
 
-    /// The card a point in the panel's coordinates is over, as a distance from the selection,
+    /// The card a point in the panel's coordinates is over, as a distance from the focus,
     /// or nil when it is over none of them.
     ///
     /// The nearest card is asked first: a point inside a far card's frame but behind the one in
@@ -355,15 +355,15 @@ public struct PaletteStack: Equatable, Sendable {
 
     /// The index in the Slot that a drop at `point` in the panel's coordinates means: the card
     /// the point is over, or where between and past the cards it sits, in card steps from the
-    /// selection. The result stays inside the Slot, so a drag to the bottom of the column reaches
+    /// focus. The result stays inside the Slot, so a drag to the bottom of the column reaches
     /// the last Shot even though the stack draws only three each side.
-    public func dropIndex(at point: CGPoint, selected: Int, count: Int) -> Int {
+    public func dropIndex(at point: CGPoint, focused: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
         let step = frame(at: 1).midY - frame(at: 0).midY
-        guard step > 0 else { return selected }
+        guard step > 0 else { return focused }
         let distance = Int(((point.y - centre.y) / step).rounded())
-        let bounded = min(max(distance, -selected), max(count - 1 - selected, 0))
-        return min(max(selected + bounded, 0), count - 1)
+        let bounded = min(max(distance, -focused), max(count - 1 - focused, 0))
+        return min(max(focused + bounded, 0), count - 1)
     }
 }
 
@@ -385,9 +385,9 @@ public struct PaletteScrolling: Equatable, Sendable {
 
     public init() {}
 
-    /// How many Shots towards the end of the Slot one scroll moves the selection, where
+    /// How many Shots towards the end of the Slot one scroll moves the focus, where
     /// `deltaY` is the event's own: a positive one is a scroll towards the start.
-    public mutating func selectionSteps(deltaY: CGFloat, precise: Bool) -> Int {
+    public mutating func focusSteps(deltaY: CGFloat, precise: Bool) -> Int {
         guard deltaY != 0 else { return 0 }
         guard precise else {
             return deltaY > 0 ? -1 : 1

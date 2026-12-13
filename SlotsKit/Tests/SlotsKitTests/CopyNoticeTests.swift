@@ -19,8 +19,8 @@ struct CopyNoticeTests {
     }
 
     @Test func aCopyOfMarkedShotsSaysHowManyImagesItCopied() {
-        #expect(CopyTarget.marked(2).notice(didCopy: true).text == "2 images copied")
-        #expect(CopyTarget.marked(4).notice(didCopy: true).text == "4 images copied")
+        #expect(CopyTarget.selected(2).notice(didCopy: true).text == "2 images copied")
+        #expect(CopyTarget.selected(4).notice(didCopy: true).text == "4 images copied")
     }
 
     @Test func aCommentCopySaysSo() {
@@ -35,7 +35,7 @@ struct CopyNoticeTests {
         #expect(CopyTarget.qr.notice(didCopy: true).text == "QR copied")
     }
 
-    @Test(arguments: [CopyTarget.image, .slot(1), .slot(4), .marked(3), .comment, .slotComments])
+    @Test(arguments: [CopyTarget.image, .slot(1), .slot(4), .selected(3), .comment, .slotComments])
     func aFailedCopyNeverNamesWhatItCouldNotCopy(target: CopyTarget) {
         let notice = target.notice(didCopy: false)
         #expect(notice.text == "Couldn't copy")

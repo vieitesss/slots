@@ -9,7 +9,7 @@ struct PaletteView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let selectionAnimation = Animation.easeOut(duration: 0.22)
+    private static let focusAnimation = Animation.easeOut(duration: 0.22)
     /// How much of a QR code's decoded payload a Shot menu item shows, when the Shot holds several.
     private static let qrLabelCharacters = 40
 
@@ -189,7 +189,7 @@ struct PaletteView: View {
     private var cards: some View {
         let shots = palette.shots
         let drawn = palette.stack.cards(
-            selected: palette.selectedIndex,
+            focused: palette.focusedIndex,
             count: shots.count,
             hovered: palette.hovered
         )
@@ -201,7 +201,7 @@ struct PaletteView: View {
                 self.card(card)
             }
         }
-        .animation(reduceMotion ? nil : Self.selectionAnimation, value: palette.selected)
+        .animation(reduceMotion ? nil : Self.focusAnimation, value: palette.focused)
         .id(palette.currentSlot)
     }
 
@@ -226,7 +226,7 @@ struct PaletteView: View {
                     )
             }
             .overlay(alignment: .topTrailing) {
-                if palette.marked.contains(card.id) {
+                if palette.selected.contains(card.id) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .symbolRenderingMode(.palette)
@@ -237,14 +237,14 @@ struct PaletteView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 if NSEvent.modifierFlags.contains(.command) {
-                    palette.toggleMark(at: distance)
+                    palette.toggleSelection(at: distance)
                 } else {
-                    palette.selectCard(at: distance)
+                    palette.focusCard(at: distance)
                 }
             }
             .draggable(containerItemID: card.id)
             .contextMenu { shotMenu(card.id) }
-            .help(distance == 0 ? "Selected Shot" : "Select this Shot")
+            .help(distance == 0 ? "Shown Shot" : "Show this Shot")
             .transition(cardTransition(distance))
             .position(x: frame.midX, y: frame.midY)
             .zIndex(Double(card.depth))
@@ -279,7 +279,7 @@ struct PaletteView: View {
                 .multilineTextAlignment(.center)
                 .frame(width: frame.width - 32, height: frame.height)
                 .position(x: frame.midX, y: frame.midY)
-        } else if let image = palette.image, let id = palette.selectedShot {
+        } else if let image = palette.image, let id = palette.focusedShot {
             Image(decorative: image, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -305,7 +305,7 @@ struct PaletteView: View {
         let frame = PaletteLayout.footerFrame(showingBanner: showsBanner)
         return HStack(spacing: 8) {
             action(
-                palette.markedCount > 0 ? "Copy \(palette.markedCount)" : "Copy",
+                palette.selectedCount > 0 ? "Copy \(palette.selectedCount)" : "Copy",
                 shortcut: "⌘C",
                 enabled: palette.hasShot
             ) { palette.copyShot() }

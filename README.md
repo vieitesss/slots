@@ -59,14 +59,14 @@ In the palette:
 | Key | Action |
 | --- | --- |
 | `1`–`5` | View a Slot. |
-| `↑` `↓` | Select the previous or next Shot. |
-| `↩` | Edit the selected Shot's Markup. |
-| `⌘↩` | Write a Comment on the selected Shot. |
-| `Space` | Mark or unmark the selected Shot. |
-| `⌘C` | Copy the selected Shot, or the marked Shots. |
+| `↑` `↓` | Go to the previous or next Shot. |
+| `↩` | Edit the focused Shot's Markup. |
+| `⌘↩` | Write a Comment on the focused Shot. |
+| `Space` | Select or deselect the focused Shot. |
+| `⌘C` | Copy the focused Shot, or the selected Shots. |
 | `⌘⇧C` | Copy the whole Slot. |
-| `⌘↑` `⌘↓` | Move the selected Shot within its Slot. |
-| `⌫` | Delete the selected Shot. `⌘Z` brings it back. |
+| `⌘↑` `⌘↓` | Move the focused Shot within its Slot. |
+| `⌫` | Delete the focused Shot. `⌘Z` brings it back. |
 | `⌘R` | Rename the Slot. |
 | `⌘,` | Open Settings. |
 | `?` | Show all keys. |

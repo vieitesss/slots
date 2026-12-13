@@ -1,7 +1,7 @@
 public enum CopyTarget: Equatable, Sendable {
     case image
     case slot(Int)
-    case marked(Int)
+    case selected(Int)
     case comment
     case slotComments
     case qr
@@ -12,7 +12,7 @@ public enum CopyTarget: Equatable, Sendable {
         case .image: "Image copied"
         case .slot(let images) where images > 1: "Slot copied · \(images) images"
         case .slot: "Image copied"
-        case .marked(let images): "\(images) images copied"
+        case .selected(let images): "\(images) images copied"
         case .comment: "Comment copied"
         case .slotComments: "Comments copied"
         case .qr: "QR copied"

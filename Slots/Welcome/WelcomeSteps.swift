@@ -38,7 +38,7 @@ struct PermissionsStep: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             } else {
-                Button("Allow…") {
+                Button("Grant…") {
                     GrantFlow.start(permission, onGranted: onGranted)
                 }
                 .controlSize(.small)
