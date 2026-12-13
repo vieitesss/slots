@@ -39,3 +39,64 @@ _Avoid_: Toolbar icon, tray icon, status item
 **Hotkey**:
 A system-wide keyboard shortcut that triggers a Slots action whatever app is in front. Keys that work only inside a Slots window are not **Hotkeys**.
 _Avoid_: Global shortcut, keybinding
+
+**Palette**:
+The panel the **Menu bar icon** or the Open palette **Hotkey** opens. It shows the **Slot chips**, the **Current Slot**'s stack of **Shots**, a large view and the **Comment** field.
+_Avoid_: Slot browser, library window, picker, tray
+
+**Editor**:
+The sheet where a **Shot** gets **Markup**, a crop and its **Comment**.
+_Avoid_: Annotator, edit window
+
+**Control row**:
+The **Editor**'s button row. It shortens in three steps: full, compact, icons.
+_Avoid_: Toolbar
+
+**Save**:
+The **Editor** action that files a new **Shot** into the chosen **Slot**, or keeps the edits to a saved **Shot**.
+_Avoid_: Done
+
+**Copy + Save / Copy + Discard**:
+Copy the **Shot** as shown, then **Save** it, or then discard it. Copy + Discard is for **Pending Shots** only. ⌘C runs Copy + Save.
+_Avoid_: Copy and close
+
+**Pending Shot**:
+A captured **Shot** that is not yet filed into a **Slot**. Discarding it deletes it.
+_Avoid_: Draft
+
+**Copy**:
+A PNG drawn at copy or drag time, never stored with the **Shot**. The kinds are Copy Image, Copy Comment, Copy Slot and Copy Slot Comments.
+_Avoid_: Export, render, clip
+
+**Drag-out**:
+Dragging a **Shot** or a **Slot chip** into another app. It gives exactly what the matching **Copy** gives.
+
+**Copy pill**:
+The short notice at the bottom of the screen that says whether a **Copy** worked ("Image copied", "Couldn't copy").
+_Avoid_: Toast (that is the delete-undo toast), notice, banner
+
+**Re-capture**:
+Retake the image of a saved **Shot**. The **Comment** and the **Shot**'s place in its **Slot** stay. **Markup** and crop are cleared. One undo restores all three.
+_Avoid_: Retake, replace image
+
+**Slot chip**:
+The numbered chip for one **Slot**.
+
+**Slot name hint**:
+The callout that shows a **Slot**'s full name over or under its **Slot chip**.
+_Avoid_: Tooltip
+
+**Clear Slot**:
+Delete all of a **Slot**'s **Shots**, after a confirmation, and reset its name to "Slot N".
+_Avoid_: Empty, reset Slot
+
+**QR content**:
+The decoded content of a QR code in a **Shot**: a link (http or https only) or text.
+
+**Grant flow**:
+The bar beside System Settings that asks the user to drag Slots into a permission list.
+_Avoid_: Permission prompt
+
+**Welcome card**:
+The first-launch card with three steps: Permissions, Shortcuts, Open at login.
+_Avoid_: Onboarding, setup wizard
